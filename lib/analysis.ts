@@ -1,5 +1,6 @@
 import { Chess } from "chess.js";
-import { material } from "./engine";
+import { material, replayMove } from "./engine";
+import { secondsUsed } from "./timing";
 import { recognise } from "./openings";
 import type { MsgKey } from "./i18n";
 
@@ -14,6 +15,8 @@ export interface Snapshot {
   profile: { username: string; avatar?: string; joined?: number; last_online?: number; status?: string };
   stats: Record<string, { last?: { rating: number; date: number }; best?: { rating: number; date: number }; record?: { win: number; loss: number; draw: number } } | unknown>;
   games: GameRec[];
+  /** Only the latest games were downloaded. */
+  capped?: boolean;
   dailyPuzzle: { title: string; fen: string; pgn: string; url: string } | null;
 }
 export interface Row {
@@ -71,11 +74,13 @@ export function analyse(rows: Row[]): Analysis {
     if (r.score === 0) term.set(r.result, (term.get(r.result) ?? 0) + 1);
     if (r.score === 1) wterm.set(r.oppResult, (wterm.get(r.oppResult) ?? 0) + 1);
   }
+  // Clock advice is about rapid games; fall back to other live games (never daily ones).
+  const live = recent.filter((r) => secondsUsed(r.clocks, r.g.timeControl).length);
+  const rapid = live.filter((r) => r.g.timeClass === "rapid");
   const times: number[] = [], finals: number[] = [];
-  for (const r of recent) {
-    let prev = 600;
-    for (const c of r.clocks) { times.push(Math.max(0, prev - c)); prev = c; }
-    if (r.clocks.length) finals.push(r.clocks[r.clocks.length - 1]);
+  for (const r of rapid.length >= 20 ? rapid : live) {
+    times.push(...secondsUsed(r.clocks, r.g.timeControl));
+    finals.push(r.clocks[r.clocks.length - 1]);
   }
   const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] : 0);
   const cats = { queenless: [] as Row[], up: [] as Row[], down: [] as Row[] };
@@ -83,7 +88,7 @@ export function analyse(rows: Row[]): Analysis {
     const b = new Chess();
     let q = false, up = false, down = false;
     for (const s of r.sans) {
-      try { b.move(s); } catch { break; }
+      if (!replayMove(b, s)) break;
       if (!q && b.board().flat().filter((p) => p?.type === "q").length === 0) q = true;
       if (b.moveNumber() >= 25 && (!up || !down)) {
         const diff = material(b, r.me) - material(b, r.me === "w" ? "b" : "w");
@@ -146,7 +151,7 @@ export function coachSteps(a: Analysis): CoachStep[] {
     priority: 80 - a.queenless.pct * 0.5 });
   steps.push({ id: "white", titleKey: "coachWhite", whyKey: "coachWhiteWhy",
     vars: { p: Math.round(a.recentWhite.pct) }, critKey: "critWhite", target: "learn", priority: 30 });
-  if (a.medianSecMove < 8) steps.push({ id: "time", titleKey: "coachTime", whyKey: "coachTimeWhy",
+  if (a.medianSecMove > 0 && a.medianSecMove < 8) steps.push({ id: "time", titleKey: "coachTime", whyKey: "coachTimeWhy",
     vars: { s: a.medianSecMove.toFixed(1), m: a.medianClockLeftMin.toFixed(1) },
     critKey: "critTime", target: "play", priority: 55 });
   return steps.sort((x, y) => y.priority - x.priority);

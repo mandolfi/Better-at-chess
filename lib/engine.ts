@@ -28,20 +28,16 @@ export function material(b: Chess, color: "w" | "b"): number {
   for (const row of b.board()) for (const p of row) if (p && p.color === color) s += VAL[p.type];
   return s;
 }
-// chess.js verbose move generation builds SAN for every move (~40x slower).
-// Use its internal 0x88 move list when available, with a public-API fallback;
-// SAN is filled lazily only for moves we actually return/show.
-interface RawMove { color: string; from: number; to: number; piece: string; captured?: string; flags: number; promotion?: string }
+// chess.js public move generation builds SAN for every move (~40x slower), so the
+// search uses its internal 0x88 moves. The version is pinned in package.json.
+interface Raw { color: "w" | "b"; from: number; to: number; piece: string; captured?: string; flags: number; promotion?: string }
+interface Internal { _moves(o: { legal: boolean }): Raw[]; _makeMove(m: Raw): void; _undoMove(): void }
+const fast = (b: Chess) => b as unknown as Internal;
+const MATE = 100000;
 function alg(i: number): string { return "abcdefgh"[i & 7] + String(8 - (i >> 4)); }
-function fastMoves(b: Chess): Move[] {
-  const raw = (b as unknown as { _moves?: (o: { legal: boolean }) => RawMove[] })._moves;
-  if (!raw) return b.moves({ verbose: true });
-  return raw.call(b, { legal: true }).map((m) => ({
-    color: m.color, from: alg(m.from), to: alg(m.to), piece: m.piece,
-    captured: m.captured, promotion: m.promotion, san: "",
-    flags: (m.flags & 2 ? "c" : "") + (m.flags & 4 ? "b" : "") + (m.flags & 8 ? "e" : "") +
-      (m.flags & 16 ? "p" : "") + (m.flags & 32 ? "k" : "") + (m.flags & 64 ? "q" : "") + (m.flags & 1 ? "n" : ""),
-  })) as unknown as Move[];
+function toMove(m: Raw): Move {
+  return { color: m.color, from: alg(m.from), to: alg(m.to), piece: m.piece,
+    captured: m.captured, promotion: m.promotion, san: "" } as unknown as Move;
 }
 export function withSan(b: Chess, m: Move): Move {
   if (m.san) return m;
@@ -49,70 +45,55 @@ export function withSan(b: Chess, m: Move): Move {
   b.undo();
   return made;
 }
-function ordered(b: Chess): Move[] {
-  return fastMoves(b).sort((a, c) =>
-    ((c.captured ? VAL[c.captured] : 0) + (c.promotion ? 900 : 0)) -
-    ((a.captured ? VAL[a.captured] : 0) + (a.promotion ? 900 : 0)));
-}
-/** Evaluation delta (centipawns, mover perspective) without making the move. */
-function delta(b: Chess, m: Move): number {
-  const sign = m.color === "w" ? 1 : -1;
-  const pst = (type: string, sq: string, color: string) => {
-    const i = sqIdx(sq);
-    return PST[type][color === "w" ? i : mirror(i)];
-  };
-  let d = pst(m.piece, m.to, m.color) - pst(m.piece, m.from, m.color);
-  if (m.captured) {
-    const capSq = m.flags.includes("e") ? m.to[0] + m.from[1] : m.to;
-    d += VAL[m.captured] + pst(m.captured, capSq, m.color === "w" ? "b" : "w");
-  }
-  if (m.promotion) d += VAL[m.promotion] - VAL.p + pst(m.promotion, m.to, m.color) - pst("p", m.to, m.color);
-  if (m.flags.includes("k")) d += pst("r", m.color === "w" ? "f1" : "f8", m.color) - pst("r", m.color === "w" ? "h1" : "h8", m.color);
-  if (m.flags.includes("q")) d += pst("r", m.color === "w" ? "d1" : "d8", m.color) - pst("r", m.color === "w" ? "a1" : "a8", m.color);
-  void sign;
-  return d;
-}
-function search(b: Chess, depth: number, alpha: number, beta: number): number {
-  if (b.isGameOver()) { const e = evaluate(b); return b.turn() === "w" ? e : -e; }
-  const moves = ordered(b);
-  if (depth <= 1) {
-    const base = evaluate(b);
-    const stmBase = b.turn() === "w" ? base : -base;
-    let best = -Infinity;
-    for (const m of moves) {
-      const sc = stmBase + delta(b, m);
-      if (sc > best) best = sc;
-    }
-    return best;
-  }
-  // Prune to the most promising replies by delta.
-  const ranked = moves.map((m) => ({ m, d: delta(b, m) })).sort((a, c) => c.d - a.d).slice(0, 14);
+const gain = (m: Raw) => (m.captured ? 10 * VAL[m.captured] - VAL[m.piece] : 0) + (m.promotion ? VAL[m.promotion] * 10 : 0);
+function ordered(b: Chess): Raw[] { return fast(b)._moves({ legal: true }).sort((a, c) => gain(c) - gain(a)); }
+const standing = (b: Chess) => (b.turn() === "w" ? evaluate(b) : -evaluate(b));
+/** Follow captures (and check evasions) until the position is quiet. Sees mate. */
+function quiesce(b: Chess, alpha: number, beta: number, ply: number, depth: number): number {
+  const check = b.inCheck() && depth < 6;
   let best = -Infinity;
-  for (const { m } of ranked) {
-    b.move(m);
-    const sc = b.isCheckmate() ? 100000 : -search(b, depth - 1, -beta, -alpha);
-    b.undo();
+  if (!check) {
+    best = standing(b);
+    if (best >= beta || depth >= 8) return best;
+    alpha = Math.max(alpha, best);
+  }
+  const moves = ordered(b);
+  if (check && !moves.length) return -MATE + ply;
+  for (const m of moves) {
+    if (!check && !m.captured && !m.promotion) continue;
+    fast(b)._makeMove(m);
+    const sc = -quiesce(b, -beta, -alpha, ply + 1, depth + 1);
+    fast(b)._undoMove();
     if (sc > best) best = sc;
     if (best > alpha) alpha = best;
     if (alpha >= beta) break;
   }
   return best;
 }
+function search(b: Chess, depth: number, alpha: number, beta: number, ply: number): number {
+  if (depth <= 0) return quiesce(b, alpha, beta, ply, 0);
+  const moves = ordered(b);
+  if (!moves.length) return b.inCheck() ? -MATE + ply : 0;
+  let best = -Infinity;
+  for (const m of moves) {
+    fast(b)._makeMove(m);
+    const sc = -search(b, depth - 1, -beta, -alpha, ply + 1);
+    fast(b)._undoMove();
+    if (sc > best) best = sc;
+    if (best > alpha) alpha = best;
+    if (alpha >= beta) break;
+  }
+  return best;
+}
+function scoreOf(b: Chess, m: Raw, depth: number): number {
+  fast(b)._makeMove(m);
+  const sc = b.isInsufficientMaterial() ? 0 : -search(b, depth - 1, -Infinity, Infinity, 1);
+  fast(b)._undoMove();
+  return sc;
+}
 export interface ScoredMove { move: Move; score: number }
 export function rankedMoves(b: Chess, depth = 2): ScoredMove[] {
-  const moves = ordered(b);
-  const shallow = moves.map((m) => {
-    if (depth <= 1) {
-      const base = evaluate(b);
-      const stmBase = b.turn() === "w" ? base : -base;
-      return { move: m, score: stmBase + delta(b, m) };
-    }
-    b.move(m);
-    const sc = b.isCheckmate() ? 100000 : -search(b, depth - 1, -Infinity, Infinity);
-    b.undo();
-    return { move: m, score: sc };
-  }).sort((a, c) => c.score - a.score);
-  return shallow;
+  return ordered(b).map((m) => ({ move: toMove(m), score: scoreOf(b, m, depth) })).sort((a, c) => c.score - a.score);
 }
 export function bestMove(b: Chess, depth = 2): ScoredMove | null {
   const r = rankedMoves(b, depth);
@@ -138,7 +119,7 @@ export function botMove(b: Chess, rating: number, rng: () => number = Math.rando
 export type MoveClass = "best" | "good" | "inaccuracy" | "mistake" | "blunder";
 export interface MoveReview {
   ply: number; san: string; color: "w" | "b"; cpl: number; cls: MoveClass;
-  bestSan: string; evalBefore: number; evalAfter: number; fenBefore: string; phase: "opening" | "middlegame" | "endgame";
+  allowsMate: boolean; bestSan: string; evalBefore: number; evalAfter: number; fenBefore: string; phase: "opening" | "middlegame" | "endgame";
 }
 export function phaseOf(b: Chess): MoveReview["phase"] {
   const queens = b.board().flat().filter((p) => p?.type === "q").length;
@@ -151,30 +132,29 @@ export function classify(cpl: number): MoveClass {
   return cpl <= 15 ? "best" : cpl <= 50 ? "good" : cpl <= 110 ? "inaccuracy" : cpl <= 220 ? "mistake" : "blunder";
 }
 export function reviewMove(b: Chess, san: string, depth = 2): MoveReview | null {
-  // Fast path: deep-score only top candidates by delta plus the played move.
-  const all = ordered(b);
-  const byDelta = all.map((m) => ({ m, d: delta(b, m) })).sort((a, c) => c.d - a.d);
-  const cand = byDelta.slice(0, 8).map((x) => x.m);
-  let playedMove: Move | undefined;
-  try { const made = b.move(san); b.undo(); playedMove = all.find((m) => m.from === made.from && m.to === made.to && (m.promotion ?? "") === (made.promotion ?? "")); } catch { return null; }
-  if (playedMove && !cand.includes(playedMove)) cand.push(playedMove);
-  const ranked = cand.map((m) => {
-    b.move(m);
-    const sc = b.isCheckmate() ? 100000 : -search(b, depth - 1, -Infinity, Infinity);
-    b.undo();
-    return { move: m, score: sc };
-  }).sort((a, c) => c.score - a.score);
-  if (!ranked.length) return null;
-  const fenBefore = b.fen(); const color = b.turn(); const phase = phaseOf(b);
-  const played = ranked.find((r) => playedMove && r.move.from === playedMove.from && r.move.to === playedMove.to);
+  let made: Move;
+  try { made = b.move(san); b.undo(); } catch { return null; }
+  const moves = ordered(b);
+  const played = moves.find((m) => alg(m.from) === made.from && alg(m.to) === made.to && (m.promotion ?? "") === (made.promotion ?? ""));
   if (!played) return null;
+  const playedScore = scoreOf(b, played, depth);
+  // Best move: alpha-beta over all moves, starting from the played one.
+  let best = played, bestScore = playedScore;
+  for (const m of moves) {
+    if (m === played) continue;
+    fast(b)._makeMove(m);
+    const sc = b.isInsufficientMaterial() ? 0 : -search(b, depth - 1, -Infinity, -bestScore, 1);
+    fast(b)._undoMove();
+    if (sc > bestScore) { best = m; bestScore = sc; }
+  }
+  const fenBefore = b.fen(); const color = b.turn(); const phase = phaseOf(b);
   const cap = (x: number) => Math.max(-1500, Math.min(1500, x));
-  const cpl = Math.max(0, Math.min(1000, ranked[0].score - played.score));
+  const cpl = Math.max(0, Math.min(1000, cap(bestScore) - cap(playedScore)));
   return {
     ply: (b.moveNumber() - 1) * 2 + (color === "b" ? 1 : 0), san, color, cpl,
-    cls: classify(cpl), bestSan: withSan(b, ranked[0].move).san,
-    evalBefore: cap(color === "w" ? ranked[0].score : -ranked[0].score),
-    evalAfter: cap(color === "w" ? played.score : -played.score),
+    cls: classify(cpl), allowsMate: playedScore < -MATE / 2 && bestScore > -MATE / 2, bestSan: withSan(b, toMove(best)).san,
+    evalBefore: cap(color === "w" ? bestScore : -bestScore),
+    evalAfter: cap(color === "w" ? playedScore : -playedScore),
     fenBefore, phase,
   };
 }
@@ -196,4 +176,11 @@ export function accuracyFromCpl(cpls: number[]): number {
   if (!cpls.length) return 0;
   const avg = cpls.reduce((a, c) => a + Math.min(c, 600), 0) / cpls.length;
   return Math.max(0, Math.min(100, Math.round(100 * Math.exp(-avg / 260))));
+}
+/** Play a SAN move without building the verbose move object (much faster for replays). */
+export function replayMove(b: Chess, san: string): boolean {
+  const i = b as unknown as Internal & { _moveFromSan(s: string): Raw | null };
+  const m = i._moveFromSan(san);
+  if (m) i._makeMove(m);
+  return !!m;
 }

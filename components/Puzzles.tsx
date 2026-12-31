@@ -1,6 +1,6 @@
 "use client";
 import { Chess } from "chess.js";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Board from "./Board";
 import { PUZZLES, THEMES, type Puzzle } from "@/lib/puzzles";
 import { san as lsan, t, fmtNum, type Lang } from "@/lib/i18n";
@@ -22,11 +22,13 @@ export default function Puzzles({ lang, daily, personal, puzzleRating, onResult,
   const [status, setStatus] = useState("");
   const [showSol, setShowSol] = useState(false);
   const gameRef = useRef(new Chess());
+  const replyRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rated = useRef(new Set<string>()); // only the first try of each puzzle changes the rating
   const dailyPuzzle: Puzzle | null = useMemo(() => {
     if (!daily) return null;
     try {
       const c = new Chess(daily.fen);
-      const moves = daily.pgn.replace(/\[[^\]]*\]/g, "").replace(/\d+\.(\.\.)?/g, "").trim().split(/\s+/).filter((s) => s && !/^(1-0|0-1|1\/2)/.test(s));
+      const moves = daily.pgn.replace(/\[[^\]]*\]|\{[^}]*\}/g, "").replace(/\d+\.(\.\.)?/g, "").trim().split(/\s+/).filter((s) => s && !/^(1-0|0-1|1\/2)/.test(s));
       return { id: "daily", fen: daily.fen, solution: moves, theme: "mate", rating: 1200, title: { en: daily.title, it: daily.title, de: daily.title } };
     } catch { return null; }
   }, [daily]);
@@ -41,7 +43,14 @@ export default function Puzzles({ lang, daily, personal, puzzleRating, onResult,
     return theme === "all" ? all : all.filter((p) => p.theme === theme);
   }, [theme, dailyPuzzle, personal, retry]);
   const puzzle = pool[idx % Math.max(1, pool.length)];
+  const stopReply = () => { if (replyRef.current) clearTimeout(replyRef.current); replyRef.current = null; };
+  useEffect(() => stopReply, []);
+  function rate(solved: boolean, p: Puzzle) {
+    if (rated.current.has(p.id)) return;
+    rated.current.add(p.id); onResult(solved, p.rating);
+  }
   function load(p: Puzzle) {
+    stopReply();
     gameRef.current = new Chess(p.fen);
     setFen(p.fen); setPly(0); setStatus(""); setShowSol(false);
   }
@@ -58,7 +67,7 @@ export default function Puzzles({ lang, daily, personal, puzzleRating, onResult,
     const ok = mv.san === expected || (expected?.endsWith("#") && mv.san.endsWith("#"));
     if (!ok) {
       setStatus(t(lang, "tryAgain"));
-      onResult(false, puzzle.rating);
+      rate(false, puzzle);
       return false;
     }
     gameRef.current.move(mv);
@@ -66,12 +75,12 @@ export default function Puzzles({ lang, daily, personal, puzzleRating, onResult,
     setFen(gameRef.current.fen()); setPly(nextPly);
     if (nextPly >= puzzle.solution.length || gameRef.current.isCheckmate()) {
       setStatus(t(lang, "solved"));
-      onResult(true, puzzle.rating);
+      rate(true, puzzle);
     } else {
-      setTimeout(() => {
+      replyRef.current = setTimeout(() => {
         try { gameRef.current.move(puzzle.solution[nextPly]); } catch { /* end */ }
         setFen(gameRef.current.fen()); setPly(nextPly + 1);
-        if (nextPly + 1 >= puzzle.solution.length) { setStatus(t(lang, "solved")); onResult(true, puzzle.rating); }
+        if (nextPly + 1 >= puzzle.solution.length) { setStatus(t(lang, "solved")); rate(true, puzzle); }
       }, 450);
     }
     return true;
@@ -85,17 +94,15 @@ export default function Puzzles({ lang, daily, personal, puzzleRating, onResult,
         <h2>{t(lang, "puzzles")}</h2>
         <span>{t(lang, "puzzleRating")}: <strong>{fmtNum(lang, puzzleRating)}</strong></span>
       </div>
-      <div className="row wrap">
-        <button className={theme === "all" ? "chip on" : "chip"} onClick={() => { setTheme("all"); setIdx(0); setFen(null); }}>{t(lang, "byTheme")}</button>
-        {THEMES.map((th) => (
-          <button key={th} className={theme === th ? "chip on" : "chip"}
-            onClick={() => { setTheme(th); setIdx(0); setFen(null); }}>{t(lang, themeKey(th))}</button>
-        ))}
-      </div>
+      <label className="theme-pick"><span className="sr">{t(lang, "theme")}</span>
+        <select value={theme} onChange={(e) => { stopReply(); setTheme(e.target.value); setIdx(0); setFen(null); setStatus(""); setShowSol(false); }}>
+          <option value="all">{t(lang, "byTheme")}</option>
+          {THEMES.map((th) => <option key={th} value={th}>{t(lang, themeKey(th))}</option>)}
+        </select></label>
       <p className="puzzle-title"><strong>{puzzle.id === "daily" ? `${t(lang, "dailyPuzzle")}: ` : ""}{puzzle.title[lang]}</strong>
         {" · "}{t(lang, themeKey(puzzle.theme))} · ≈{fmtNum(lang, puzzle.rating)}
         {" · "}{t(lang, "yourTurnPuzzle", { color: turnColor === "w" ? t(lang, "white") : t(lang, "black") })}</p>
-      <Board fen={curFen} orientation={turnColor} interactive onMove={(f, to) => tryMove(f, to)} playerColor={turnColor} />
+      <Board lang={lang} fen={curFen} orientation={turnColor} interactive onMove={(f, to) => tryMove(f, to)} playerColor={turnColor} />
       <p className="status-line" aria-live="polite">{status}</p>
       <div className="row">
         <button onClick={() => load(puzzle)}>{t(lang, "tryAgain")}</button>

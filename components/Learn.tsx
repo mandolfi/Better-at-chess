@@ -70,9 +70,7 @@ export default function Learn({ lang, mastery, openingScores, explanations = {},
     const ok = expected.includes(mv.san);
     onMastery(sel.id, srsUpdate(mastery[sel.id], ok));
     if (!ok) {
-      setFeedback(`❌ ${t(lang, "exactError", { x: lsan(lang, mv.san) })} `
-        + `${t(lang, "errorBecause", { x: sel.trap[lang] })} `
-        + `✅ ${t(lang, "dontDoDo", { x: lsan(lang, expected[0] ?? "—") })}`);
+      setFeedback(`❌ ${lsan(lang, mv.san)} · ✅ ${t(lang, "better", { x: lsan(lang, expected[0] ?? "—") })}`);
       return false;
     }
     g.move(mv);
@@ -102,7 +100,7 @@ export default function Learn({ lang, mastery, openingScores, explanations = {},
         <div className="row spread">
           <button className="back-btn" onClick={() => (fromOutside && onBack ? onBack() : setMode("list"))}>← {t(lang, "back")}</button>
           <h2>{sel.name[lang]} · {variant.name[lang]}</h2></div>
-        <Board fen={fen} orientation={sel.color} interactive={mode === "drill"}
+        <Board lang={lang} fen={fen} orientation={sel.color} interactive={mode === "drill"}
           playerColor={sel.color} onMove={(f, to) => drillMove(f, to)} />
         {mode === "lesson" ? (
           <>

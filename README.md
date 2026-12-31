@@ -5,7 +5,7 @@ analysis of your games, a coach that tells you what to learn next, training bots
 tuned to your weaknesses, an opening trainer with spaced repetition, and puzzles
 (including ones built from your own mistakes).
 
-**Languages:** English (default), Italiano, Deutsch — full localization including
+**Languages:** English, Italiano, Deutsch (follows the phone's language at first visit) — full localization including
 coach, tutor, lessons, reports and chess notation (piece letters per language).
 The chosen language is saved on the device and wins over defaults on every visit.
 
@@ -28,8 +28,9 @@ npm start
   User-Agent and HTTP caching. The API is public and read-only; no password is
   ever asked and no move can be played on Chess.com from here.
 - **`lib/engine.ts`** — internal chess engine (alpha-beta with piece-square
-  tables, delta-evaluated leaves, candidate pruning) powering bots, the tutor,
-  anti-blunder warnings and game reports. Rules via `chess.js`.
+  tables, capture/check search at the leaves, mate detection) powering bots,
+  the tutor, blunder warnings and game reports. Rules via `chess.js` (version
+  pinned: the search uses its internal move generator for speed).
 - **`lib/analysis.ts`** — statistics over imported games (colour, openings,
   terminations, clock use, conversion, endgames) and the coach plan derived
   from them. Every number shows its sample size and date range.
@@ -46,11 +47,12 @@ npm start
 ## Limits, stated plainly
 
 - Chess.com data is public/read-only: analysis covers archived games only.
-- The internal engine is a training engine (depth 2 with pruning), not
+- The internal engine is a training engine (shallow search), not
   Stockfish: evaluations are indicative, labelled as estimates in the UI flow.
 - Progress does not sync between devices unless exported/imported.
 - Daily refresh happens when you open the app / press Update (no server cron
-  in this version); API responses are cached for an hour.
+  in this version); API responses are cached for an hour (Update
+  asks again after five minutes). Only the latest 2,500 games are downloaded.
 
 ## Deploy (Vercel)
 

@@ -4,13 +4,14 @@ import Play, { type BotConfig } from "@/components/Play";
 import Report from "@/components/Report";
 import Learn from "@/components/Learn";
 import Puzzles from "@/components/Puzzles";
-import { analyse, coachSteps, toRows, type Row, type Snapshot } from "@/lib/analysis";
+import { analyse, coachSteps, toRows, type CoachStep, type Row, type Snapshot } from "@/lib/analysis";
 import { coachExplanations, openingExplanation, type Explanation } from "@/lib/explain";
 import Explain from "@/components/Explain";
 import { reviewMove } from "@/lib/engine";
 import { Chess } from "chess.js";
-import { t, fmtDate, fmtNum, fmtPct, LANGS, type Lang } from "@/lib/i18n";
-import { loadProgress, saveProgress, type BotGame, type PersonalPuzzle, type Progress } from "@/lib/storage";
+import { OPENINGS } from "@/lib/openings";
+import { t, fmtDate, fmtNum, fmtPct, resultName, LANGS, type Lang, type MsgKey } from "@/lib/i18n";
+import { loadProgress, saveProgress, sanitizeProgress, type BotGame, type PersonalPuzzle, type Progress } from "@/lib/storage";
 
 type Tab = "home" | "analysis" | "play" | "learn" | "puzzles";
 export default function Page() {
@@ -19,10 +20,12 @@ export default function Page() {
   const [username, setUsername] = useState("");
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<MsgKey | "">("");
+  const [playSeen, setPlaySeen] = useState(false);
+  const [shown, setShown] = useState(5);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [botCfg, setBotCfg] = useState<BotConfig | null>(null);
-  const [report, setReport] = useState<{ pgn?: string; sans?: string[]; clocks?: number[]; color: "w" | "b"; title: string } | null>(null);
+  const [report, setReport] = useState<{ pgn?: string; sans?: string[]; clocks?: number[]; timeControl?: string; color: "w" | "b"; title: string } | null>(null);
   const [retry, setRetry] = useState<{ fen: string; solution: string } | null>(null);
   const [initialDrill, setInitialDrill] = useState<string | null>(null);
   const [backTo, setBackTo] = useState<Tab | null>(null);
@@ -33,26 +36,28 @@ export default function Page() {
   useEffect(() => {
     const p = loadProgress();
     setProgress(p);
-    if (p.lang === "it" || p.lang === "de" || p.lang === "en") setLang(p.lang);
+    const own = navigator.language.slice(0, 2);
+    const first = (p.lang || (LANGS.includes(own as Lang) ? own : "en")) as Lang;
+    setLang(first);
     if (p.username) { setUsername(p.username); void load(p.username); }
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   }, []); // eslint-disable-line
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
-  useEffect(() => { window.scrollTo(0, 0); }, [tab, report]);
+  useEffect(() => { window.scrollTo(0, 0); if (tab === "play") setPlaySeen(true); }, [tab, report]);
   const update = useCallback((fn: (p: Progress) => Progress) => {
     setProgress((prev) => { const next = fn(prev ?? loadProgress()); saveProgress(next); return next; });
   }, []);
-  async function load(u: string) {
+  async function load(u: string, fresh = false) {
     const name = u.trim();
     if (!name) return;
     setLoading(true); setError("");
     try {
-      const r = await fetch(`/api/chesscom?username=${encodeURIComponent(name)}`);
-      if (!r.ok) throw new Error(String(r.status));
+      const r = await fetch(`/api/chesscom?username=${encodeURIComponent(name)}${fresh ? "&fresh=1" : ""}`);
+      if (!r.ok) { setError(r.status === 404 ? "errNotFound" : r.status === 429 ? "errBusy" : "errNet"); return; }
       const data = (await r.json()) as Snapshot;
       setSnap(data); setPhase(null);
       update((p) => ({ ...p, username: data.username }));
-    } catch { setError(t(lang, "loadError")); }
+    } catch { setError("errNet"); }
     finally { setLoading(false); }
   }
   const rows = useMemo(() => (snap ? toRows(snap) : []), [snap]);
@@ -81,8 +86,55 @@ export default function Page() {
     } else setTab("puzzles");
   }
   function openExample(row: Row) {
-    setReport({ sans: row.sans, clocks: row.g.clocks, color: row.me, title: row.oppName });
+    setReport({ sans: row.sans, clocks: row.g.clocks, timeControl: row.g.timeControl, color: row.me, title: row.oppName });
   }
+  const openingName = (id: string | null | undefined, fallback = "") =>
+    OPENINGS.find((o) => o.id === id)?.name[lang] ?? fallback;
+  const stepTitle = (s: CoachStep) => t(lang, s.titleKey,
+    s.id === "black-opening" ? { ...s.vars, x: openingName(s.openingId, String(s.vars.x)) } : s.vars);
+  const botName = (b: string) => t(lang, ({ sparring: "botSparring", antiblunder: "botAntiBlunder", conversion: "botConversion", endgame: "botEndgame" } as Record<string, MsgKey>)[b] ?? "botLevel");
+  /** Start the exercise that trains this step. */
+  function trainStep(s: CoachStep) {
+    const exp = explanations[s.id];
+    if (exp) return trainExplanation(exp);
+    setBackTo(tab);
+    if (s.target === "learn" && s.openingId) {
+      setInitialDrill(null);
+      setTimeout(() => setInitialDrill(s.openingId!), 0);
+    } else if (s.target === "play") setBotCfg({ bot: s.id === "conversion" ? "conversion" : "antiblunder", color: "w", level: 2 });
+    setTab(s.target);
+  }
+  /** Where you are today, next to the goal. */
+  function stepNow(s: CoachStep): string {
+    if (!analysis) return "";
+    const pct = (a: { pct: number; n: number }) => t(lang, "openingScore", { p: fmtNum(lang, a.pct), n: a.n });
+    if (s.id === "conversion") return pct(analysis.upPiece);
+    if (s.id === "endgame") return pct(analysis.queenless);
+    if (s.id === "white") return pct(analysis.recentWhite);
+    if (s.id === "time") return t(lang, "medianSecMove", { s: fmtNum(lang, analysis.medianSecMove, 1) });
+    if (s.id === "black-opening") {
+      const o = analysis.openings.find((x) => x.color === "b" && x.id === (s.openingId ?? null));
+      return o ? pct(o.a) : "";
+    }
+    return t(lang, "checkmatedLosses", { n: analysis.checkmateLosses, d: analysis.lossesRecent });
+  }
+  const day = new Date().toLocaleDateString("sv");
+  const isDone = (kind: string) => !!progress?.completedSteps.includes(`${day}:${kind}`);
+  function session(kind: "lesson" | "puzzles" | "bot" | "review") {
+    update((p) => ({ ...p, completedSteps: [...new Set([...p.completedSteps.filter((x) => x.startsWith(day)), `${day}:${kind}`])] }));
+    const top = steps[0];
+    setBackTo("home");
+    if (kind === "lesson") {
+      const id = top?.openingId;
+      if (id) { setInitialDrill(null); setTimeout(() => setInitialDrill(id), 0); }
+      setTab("learn");
+    } else if (kind === "puzzles") setTab("puzzles");
+    else if (kind === "bot") {
+      setBotCfg({ bot: top?.id === "conversion" ? "conversion" : top?.id === "endgame" ? "endgame" : "antiblunder", color: top?.id === "black-opening" ? "b" : "w", level: 2 });
+      setTab("play");
+    } else setTab("analysis");
+  }
+  const SESSION = [["lesson", "sessionLesson", 5], ["puzzles", "sessionPuzzles", 8], ["bot", "sessionBot", 10], ["review", "sessionReview", 2]] as const;
   const openingScores = useMemo(() => {
     const out: Record<string, { pct: number; n: number }> = {};
     for (const o of analysis?.openings ?? []) if (o.id) out[o.id] = { pct: o.a.pct, n: o.a.n };
@@ -127,12 +179,10 @@ export default function Page() {
     <>
       <header className="top"><div className="inner">
         <div className="brand"><span className="logo">♞</span> Better at Chess
-          <span className="lang-row" style={{ marginLeft: "auto" }} role="group" aria-label={t(lang, "language")}>
-            {LANGS.map((l) => (
-              <button key={l} className={lang === l ? "chip on" : "chip"}
-                onClick={() => { setLang(l); update((p) => ({ ...p, lang: l })); }}>{l.toUpperCase()}</button>
-            ))}
-          </span>
+          <select className="lang-pick" aria-label={t(lang, "language")} value={lang}
+            onChange={(e) => { const l = e.target.value as Lang; setLang(l); update((p) => ({ ...p, lang: l })); }}>
+            {LANGS.map((l) => <option key={l} value={l}>{l.toUpperCase()}</option>)}
+          </select>
         </div>
       </div></header>
 
@@ -145,11 +195,12 @@ export default function Page() {
                 aria-label={t(lang, "username")} autoCapitalize="none" autoCorrect="off"
                 onChange={(e) => setUsername(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") void load(username); }} />
-              <button className="primary" onClick={() => void load(username)} disabled={loading}>
+              <button className="primary" onClick={() => void load(username, !!snap)} disabled={loading}>
                 {loading ? t(lang, "loading") : snap ? t(lang, "update") : t(lang, "analyse")}
               </button>
             </div>
-            {error && <p role="alert" style={{ color: "#f2a0a0" }}>{error}</p>}
+            {error && <p role="alert" className="mistake">{t(lang, error)}</p>}
+            {snap?.capped && <p className="muted">{t(lang, "capped", { n: fmtNum(lang, snap.games.length) })}</p>}
             {!snap && <div className="card"><p className="big">{t(lang, "tagline")}</p><p>{t(lang, "noUser")}</p>
               <details><summary>{t(lang, "details")}</summary><p>{t(lang, "chesscomNote")} {t(lang, "dataNote")}</p></details></div>}
             {snap && analysis && (
@@ -164,35 +215,31 @@ export default function Page() {
                 {steps[0] && (
                   <div className="card coach-now">
                     <h2>🎯 {t(lang, "coachNow")}</h2>
-                    <p className="big">{t(lang, steps[0].titleKey, steps[0].vars)}</p>
+                    <p className="big">{stepTitle(steps[0])}</p>
+                    <button className="primary wide" onClick={() => trainStep(steps[0])}>{t(lang, "trainThis")}</button>
                     {explanations[steps[0].id]
-                      ? <Explain lang={lang} exp={explanations[steps[0].id]} onTrain={trainExplanation} onExample={openExample} />
-                      : <details><summary>{t(lang, "coachWhy")}</summary>
-                          <p>{t(lang, steps[0].whyKey, steps[0].vars)}</p></details>}
-                    <p className="muted">{t(lang, "criterion")}: {t(lang, steps[0].critKey)}</p>
-                    <div className="row">
-                      <button className="primary" onClick={() => { setBackTo("home"); setTab(steps[0].target); }}>{t(lang, "start")}</button>
-                      <span className="muted">{t(lang, "todaySession")} · {t(lang, "minutes", { n: 25 })}</span>
-                    </div>
-                    <details><summary>{t(lang, "todaySession")}</summary>
-                      <ol>
-                        <li>{t(lang, "sessionLesson")} ({t(lang, "minutes", { n: 5 })})</li>
-                        <li>{t(lang, "sessionPuzzles", { n: 10 })} ({t(lang, "minutes", { n: 8 })})</li>
-                        <li>{t(lang, "sessionBot")} ({t(lang, "minutes", { n: 10 })})</li>
-                        <li>{t(lang, "sessionReview")} ({t(lang, "minutes", { n: 2 })})</li>
-                      </ol></details>
+                      ? <Explain lang={lang} exp={explanations[steps[0].id]} onExample={openExample} />
+                      : <details><summary>{t(lang, "coachWhy")}</summary><p>{t(lang, steps[0].whyKey, steps[0].vars)}</p></details>}
+                    <p className="muted">{t(lang, "criterion")}: {t(lang, steps[0].critKey)}<br />{t(lang, "now", { x: stepNow(steps[0]) })}</p>
                   </div>
                 )}
+                <details className="card"><summary>{t(lang, "todaySession")} · {t(lang, "session", { n: SESSION.filter(([k]) => isDone(k)).length })}</summary>
+                  {SESSION.map(([kind, key, min]) => (
+                    <button key={kind} className="session-step" onClick={() => session(kind)}>
+                      <span>{isDone(kind) ? "✅" : "▶"} {t(lang, key, { n: 10 })}</span>
+                      <span className="muted">{isDone(kind) ? t(lang, "doneToday") : t(lang, "minutes", { n: min })}</span>
+                    </button>
+                  ))}
+                </details>
                 <details className="card"><summary>{t(lang, "steps")}</summary>
                   {steps.map((s, i) => (
-                    <div key={s.id} className="variant-row">
-                      <strong>{i + 1}. {t(lang, s.titleKey, s.vars)}</strong>
+                    <details key={s.id} className="variant-row">
+                      <summary>{i + 1}. {stepTitle(s)}</summary>
                       {explanations[s.id]
                         ? <Explain lang={lang} exp={explanations[s.id]} onTrain={trainExplanation} onExample={openExample} />
-                        : <details><summary>{t(lang, "coachWhy")}</summary>
-                            <p>{t(lang, s.whyKey, s.vars)}</p></details>}
-                      <p className="muted">{t(lang, "criterion")}: {t(lang, s.critKey)}</p>
-                    </div>
+                        : <p>{t(lang, s.whyKey, s.vars)}</p>}
+                      <p className="muted">{t(lang, "criterion")}: {t(lang, s.critKey)}<br />{t(lang, "now", { x: stepNow(s) })}</p>
+                    </details>
                   ))}
                 </details>
                 <details className="card"><summary>{t(lang, "settings")}</summary>
@@ -208,11 +255,14 @@ export default function Page() {
                       const f = e.target.files?.[0]; if (!f) return;
                       try {
                         const data = JSON.parse(await f.text());
-                        update((p) => ({ ...p, ...data }));
-                        if (data.lang) setLang(data.lang);
-                        if (data.username) { setUsername(data.username); void load(data.username); }
+                        if (!data || typeof data !== "object" || !("botGames" in data || "mastery" in data)) throw new Error("shape");
+                        update((p) => sanitizeProgress({ ...p, ...data }));
+                        const clean = sanitizeProgress(data);
+                        if (clean.lang) setLang(clean.lang as Lang);
+                        if (clean.username) { setUsername(clean.username); void load(clean.username); }
                         alert(t(lang, "imported"));
-                      } catch { alert(t(lang, "loadError")); }
+                      } catch { alert(t(lang, "importBad")); }
+                      e.target.value = "";
                     }} />
                   </div>
                 </details>
@@ -222,7 +272,7 @@ export default function Page() {
         )}
 
         {!report && tab === "analysis" && (
-          !analysis ? <div className="card"><p>{t(lang, "noUser")}</p>
+          !analysis ? <div className="card"><p>{t(lang, "analysisEmpty")}</p>
             <button className="primary" onClick={() => setTab("home")}>{t(lang, "tabHome")}</button></div> : (
             <>
               <h1 className="screen-title">{t(lang, "tabAnalysis")}</h1>
@@ -246,22 +296,22 @@ export default function Page() {
               <div className="card">
                 <h2>{t(lang, "weaknesses")}</h2>
                 {steps.map((s) => explanations[s.id] && (
-                  <div key={s.id} className="variant-row">
-                    <strong>{t(lang, s.titleKey, s.vars)}</strong>
+                  <details key={s.id} className="variant-row">
+                    <summary>{stepTitle(s)}</summary>
                     <Explain lang={lang} exp={explanations[s.id]} onTrain={trainExplanation} onExample={openExample} />
-                  </div>
+                  </details>
                 ))}
               </div>
               <details className="card"><summary>{t(lang, "openingsTable")}</summary>
                 <table><tbody>
                   {analysis.openings.slice(0, 16).map((o, i) => (
-                    <tr key={i}><td>{o.color === "w" ? "⚪" : "⚫"} {o.name || o.id}</td>
+                    <tr key={i}><td>{o.color === "w" ? "⚪" : "⚫"} {openingName(o.id, o.name || t(lang, "unknownOpening"))}</td>
                       <td>{fmtPct(lang, o.a.pct)}</td><td>{fmtNum(lang, o.a.n)}</td></tr>
                   ))}
                 </tbody></table></details>
               <details className="card"><summary>{t(lang, "timeUse")} · {t(lang, "terminations")}</summary>
                 <p>{t(lang, "medianSecMove", { s: fmtNum(lang, analysis.medianSecMove, 1) })} · {t(lang, "clockLeft", { m: fmtNum(lang, analysis.medianClockLeftMin, 1) })}</p>
-                <p>{analysis.terminations.map(([k, n]) => `${k}: ${n}`).join(" · ")}</p>
+                <p>{analysis.terminations.map(([k, n]) => `${resultName(lang, k)}: ${n}`).join(" · ")}</p>
                 <p>{t(lang, "conversion")}: {aggLine(analysis.upPiece)} · {t(lang, "endgames")}: {aggLine(analysis.queenless)}</p>
               </details>
               <div className="card">
@@ -279,17 +329,18 @@ export default function Page() {
                 <p>{analysis.ratingByMonth.map(([m, r]) => `${m}: ${fmtNum(lang, r)}`).join(" · ")}</p></details>
               <div className="card">
                 <h2>{t(lang, "recentGames")}</h2>
-                {rows.slice(-12).reverse().map((r) => (
+                {rows.slice(-shown).reverse().map((r) => (
                   <div key={r.g.uuid} className="row spread variant-row">
-                    <span>{fmtDate(lang, r.g.endTime)} · {r.me === "w" ? "⚪" : "⚫"} {t(lang, "vsBot", { x: r.oppName })} · {r.result}</span>
-                    <button onClick={() => { setReport({ sans: r.sans, clocks: r.g.clocks, color: r.me, title: r.oppName }); }}>{t(lang, "openReport")}</button>
+                    <span>{fmtDate(lang, r.g.endTime)} · {r.me === "w" ? "⚪" : "⚫"} {t(lang, "vsBot", { x: r.oppName })} · {resultName(lang, r.result)}</span>
+                    <button onClick={() => { setReport({ sans: r.sans, clocks: r.g.clocks, timeControl: r.g.timeControl, color: r.me, title: r.oppName }); }}>{t(lang, "openReport")}</button>
                   </div>
                 ))}
+                {rows.length > shown && <button onClick={() => setShown(shown + 10)}>{t(lang, "more")}</button>}
                 {(progress?.botGames.length ?? 0) > 0 && <h2>{t(lang, "botGames")}</h2>}
                 {progress?.botGames.slice(-8).reverse().map((g) => (
                   <div key={g.id} className="row spread variant-row">
-                    <span>{new Intl.DateTimeFormat(lang).format(g.createdAt)} · {g.bot} · {g.result}</span>
-                    <button onClick={() => setReport({ pgn: g.pgn, color: g.color, title: g.bot })}>{t(lang, "openReport")}</button>
+                    <span>{new Intl.DateTimeFormat(lang).format(g.createdAt)} · {botName(g.bot)} · {resultName(lang, g.result)}</span>
+                    <button onClick={() => setReport({ pgn: g.pgn, color: g.color, title: botName(g.bot) })}>{t(lang, "openReport")}</button>
                   </div>
                 ))}
               </div>
@@ -297,11 +348,12 @@ export default function Page() {
           )
         )}
         {report && (
-          <Report lang={lang} pgn={report.pgn} sansIn={report.sans} clocksIn={report.clocks} color={report.color} title={report.title}
+          <Report lang={lang} pgn={report.pgn} sansIn={report.sans} clocksIn={report.clocks} timeControl={report.timeControl} color={report.color} title={report.title}
             onClose={() => setReport(null)}
             onRetry={(fen, solution) => { setBackTo(tab); setRetry({ fen, solution }); setReport(null); setTab("puzzles"); }} />
         )}
-        {!report && tab === "play" && (
+        {(playSeen || tab === "play") && (
+          <div className="game-slot" hidden={!!report || tab !== "play"}>
           <Play lang={lang} rating={rating} username={snap?.username} initial={botCfg}
             onBack={backTo ? () => { setTab(backTo); setBackTo(null); setBotCfg(null); } : undefined}
             onFinish={(g: BotGame, puzzles: PersonalPuzzle[]) => update((p) => ({
@@ -309,6 +361,7 @@ export default function Page() {
               personalPuzzles: [...p.personalPuzzles, ...puzzles].slice(-100),
             }))}
             onReport={(pgn, color) => setReport({ pgn, color, title: t(lang, "botGames") })} />
+          </div>
         )}
         {!report && tab === "learn" && (
           <>
@@ -337,7 +390,7 @@ export default function Page() {
           ["learn", "tabLearn", "🎓"], ["puzzles", "tabPuzzles", "🧩"]] as const).map(([id, key, icon]) => (
           <button key={id} className={tab === id && !report ? "on" : ""} aria-current={tab === id && !report ? "page" : undefined}
             onClick={() => { setReport(null); setBackTo(null); setBotCfg(null); setRetry(null); setInitialDrill(null);
-              setTab(id === "analysis" && !snap ? "home" : id); }}>
+              setTab(id); }}>
             {icon}<br />{t(lang, key)}
           </button>
         ))}

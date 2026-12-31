@@ -1,6 +1,6 @@
 import { Chess } from "chess.js";
 import { agg, type Analysis, type Row } from "./analysis";
-import { material } from "./engine";
+import { material, replayMove } from "./engine";
 import { OPENINGS, type L3 } from "./openings";
 
 /**
@@ -27,6 +27,8 @@ export interface Explanation {
   doInstead: L3;
   doSan?: string;
   enough: boolean;
+  /** Recent games that reached the decision position. */
+  seen?: number;
   example?: Row;
   train: { kind: "drill" | "sparring" | "bot" | "puzzles"; openingId?: string; bot?: string };
 }
@@ -131,13 +133,13 @@ const DECISIONS: Decision[] = [
   },
   {
     openingId: "italian", color: "w", prefix: ["e4", "e5", "Nf3", "Nc6"], good: ["Bc4", "Bb5", "d4", "Nc3"],
-    what: L("You are White. Your good plan is the Italian or the Ponziani. It works for you.",
-      "Tu sei il Bianco. Il tuo piano buono è l'Italiana o la Ponziani. Per te funziona.",
-      "Du bist Weiß. Dein guter Plan ist Italienisch oder Ponziani. Er funktioniert für dich."),
+    what: L("You are White. After 2...Nc6 you choose your plan: the Italian or the Ponziani.",
+      "Tu sei il Bianco. Dopo 2...Cc6 scegli il tuo piano: l'Italiana o la Ponziani.",
+      "Du bist Weiß. Nach 2...Sc6 wählst du deinen Plan: Italienisch oder Ponziani."),
     whyBad: {},
-    whyGeneric: L("you leave your good plan. Black gets an easy game",
-      "lasci il tuo piano buono. Il Nero ha una partita facile",
-      "du verlässt deinen guten Plan. Schwarz bekommt ein leichtes Spiel"),
+    whyGeneric: L("it does not fight for the middle. Black gets an easy game",
+      "non lotta per il centro. Il Nero ha una partita facile",
+      "er kämpft nicht um die Mitte. Schwarz bekommt ein leichtes Spiel"),
     doInstead: L("Play 3.Bc4 (Italian) or 3.c3 (Ponziani). Castle fast. Then c3 and d4: take the middle.",
       "Gioca 3.Ac4 (Italiana) o 3.c3 (Ponziani). Arrocca in fretta. Poi c3 e d4: prendi il centro.",
       "Spiel 3.Lc4 (Italienisch) oder 3.c3 (Ponziani). Schnell rochieren. Dann c3 und d4: nimm die Mitte."),
@@ -189,7 +191,7 @@ export function openingExplanation(rows: Row[], openingId: string): Explanation 
       numbers: L(`This position came up ${atDecision.length} times in your last games.`,
         `Questa posizione è capitata ${atDecision.length} volte nelle tue ultime partite.`,
         `Diese Stellung kam ${atDecision.length}-mal in deinen letzten Partien vor.`),
-      doInstead: d.doInstead, enough: false,
+      doInstead: d.doInstead, enough: false, seen: atDecision.length,
       example: atDecision[atDecision.length - 1],
       train: { kind: "drill", openingId },
     };
@@ -227,16 +229,16 @@ export function coachExplanations(rows: Row[], a: Analysis): Record<string, Expl
     errorLabel: L(`you move in about ${a.medianSecMove.toFixed(0)} seconds, you do not look, and then it is checkmate`,
       `muovi in circa ${a.medianSecMove.toFixed(0)} secondi, non guardi, e poi è scacco matto`,
       `du ziehst in etwa ${a.medianSecMove.toFixed(0)} Sekunden, schaust nicht hin, und dann ist es Matt`),
-    why: L("your big mistakes come in the middle of the game. One move you do not see, and the game is over",
-      "i tuoi errori grossi arrivano a metà partita. Una mossa che non vedi, e la partita è finita",
-      "deine großen Fehler kommen in der Mitte der Partie. Ein Zug, den du nicht siehst, und die Partie ist vorbei"),
+    why: L("one threat you do not see can end the game at once",
+      "una minaccia che non vedi può chiudere subito la partita",
+      "eine Drohung, die du nicht siehst, kann die Partie sofort beenden"),
     numbers: L(`${a.checkmateLosses} of your last ${a.lossesRecent} losses ended in checkmate. At the end you still have about ${a.medianClockLeftMin.toFixed(0)} minutes. The time is there. Use it to look.`,
       `${a.checkmateLosses} delle tue ultime ${a.lossesRecent} sconfitte sono finite in scacco matto. A fine partita ti restano circa ${a.medianClockLeftMin.toFixed(0)} minuti. Il tempo c'è. Usalo per guardare.`,
       `${a.checkmateLosses} deiner letzten ${a.lossesRecent} Niederlagen endeten mit Matt. Am Ende hast du noch etwa ${a.medianClockLeftMin.toFixed(0)} Minuten. Die Zeit ist da. Nutze sie zum Hinschauen.`),
     doInstead: L("Before every move, 10 seconds: What does he want? Check? Capture? Is my king safe? Then move.",
       "Prima di ogni mossa, 10 secondi: Cosa vuole? Scacco? Cattura? Il mio re è al sicuro? Poi muovi.",
       "Vor jedem Zug 10 Sekunden: Was will er? Schach? Schlag? Ist mein König sicher? Dann ziehen."),
-    enough: recent.length >= 30, example: mateExample,
+    enough: recent.length >= 30 && a.checkmateLosses > 0, example: mateExample,
     train: { kind: "bot", bot: "antiblunder" },
   };
   // Weakest Black opening (exact decision move when we have a definition)
@@ -278,8 +280,12 @@ export function coachExplanations(rows: Row[], a: Analysis): Record<string, Expl
     train: { kind: "bot", bot: "conversion" },
   };
   // Queenless endgames
-  const queenlessLost = findExample(rows, (r) => r.score === 0
-    && r.sans.length > 40);
+  const queenlessLost = findExample(rows, (r) => {
+    if (r.score !== 0) return false;
+    const b = new Chess();
+    for (const s of r.sans) if (!replayMove(b, s)) break;
+    return !b.board().some((row) => row.some((p) => p?.type === "q"));
+  });
   out["endgame"] = {
     id: "exp-endgame", line: [], lineColor: "w",
     what: L("No queens on the board. Now the king is a fighter. Bring him to the middle. The rook must attack, not wait.",
@@ -323,7 +329,7 @@ export function coachExplanations(rows: Row[], a: Analysis): Record<string, Expl
     doInstead: L("Use your free minutes: 10 seconds of looking before every move. More time when you take a piece or move the king.",
       "Usa i minuti gratis: 10 secondi di sguardo prima di ogni mossa. Più tempo quando prendi un pezzo o muovi il re.",
       "Nutze deine freien Minuten: 10 Sekunden hinschauen vor jedem Zug. Mehr Zeit, wenn du eine Figur nimmst oder den König ziehst."),
-    enough: recent.length >= 30, example: mateExample,
+    enough: recent.length >= 30 && a.medianSecMove > 0 && a.medianSecMove < 8, example: mateExample,
     train: { kind: "bot", bot: "antiblunder" },
   };
   return out;

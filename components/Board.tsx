@@ -2,6 +2,7 @@
 import { Chess, type Square } from "chess.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Piece from "./Pieces";
+import { t, type Lang } from "@/lib/i18n";
 
 export interface Arrow { from: string; to: string; color?: string }
 interface Props {
@@ -9,8 +10,9 @@ interface Props {
   onMove?: (from: string, to: string, promotion?: string) => boolean;
   arrows?: Arrow[]; highlights?: string[]; lastMove?: { from: string; to: string } | null;
   playerColor?: "w" | "b";
+  lang?: Lang;
 }
-export default function Board({ fen, orientation = "w", interactive = false, onMove, arrows = [], highlights = [], lastMove, playerColor }: Props) {
+export default function Board({ fen, orientation = "w", interactive = false, onMove, arrows = [], highlights = [], lastMove, playerColor, lang = "en" }: Props) {
   const [sel, setSel] = useState<string | null>(null);
   const chess = useMemo(() => { try { return new Chess(fen); } catch { return new Chess(); } }, [fen]);
   const board = chess.board();
@@ -60,7 +62,7 @@ export default function Board({ fen, orientation = "w", interactive = false, onM
         const isCapture = legal.some((m) => m.to === sq && m.captured);
         const hidden = anim && anim.to === sq;
         return (
-          <button key={sq} type="button" aria-label={sq} onClick={() => tap(sq)}
+          <button key={sq} type="button" aria-label={piece ? `${sq}, ${t(lang, `piece${piece.type.toUpperCase()}` as never)} ${t(lang, piece.color === "w" ? "white" : "black")}` : sq} onClick={() => tap(sq)}
             onMouseDown={(e) => e.preventDefault() /* no focus => browser never scrolls the tapped square into view */}
             className={`sq ${dark ? "dark" : "light"} ${sel === sq ? "sel" : ""} ${lastMove && (lastMove.from === sq || lastMove.to === sq) ? "last" : ""} ${highlights.includes(sq) ? "hl" : ""} ${kingSq === sq ? "check" : ""}`}>
             {file === files[0] && <span className="coord rank">{rank}</span>}

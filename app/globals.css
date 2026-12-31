@@ -121,7 +121,6 @@ td,th{padding:.35rem .4rem;border-bottom:1px solid #4a4642;text-align:left}
 .game-screen .movelist{max-width:560px;margin:0 auto;padding:0 .8rem;color:#e8ddcb}
 .game-screen .hint-line{max-width:560px;margin:.3rem auto;padding:0 .8rem;color:#e8ddcb}
 .explain{margin:.5rem 0}
-.exact-error{font-weight:700;color:#ffb4b4;margin:.4rem 0}
 .mini-board .board{width:min(100%,300px);border-radius:6px}
 .eval-wrap{position:relative}
 .eval-graph{cursor:pointer;touch-action:manipulation}
@@ -166,3 +165,34 @@ html,body{overflow-anchor:none}
 .cur-line{height:52px;overflow-y:auto;margin:.5rem 0}
 .nav-pos{min-width:112px;text-align:center}
 .stats-row>div strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+
+/* --- Usability: one-screen game, 44px targets, details on demand --- */
+button,.chip{min-height:44px}
+button.link{min-height:44px;display:inline-flex;align-items:center}
+.move-chip{min-height:36px;min-width:44px}
+summary{padding:.65rem 0!important}
+.lang-pick{margin-left:auto;width:auto!important;font-size:.95rem}
+.mistake{font-weight:700;color:#ffb4b4;margin:.4rem 0}
+.wide{width:100%;margin:.2rem 0}
+.session-step{display:flex;justify-content:space-between;gap:.6rem;width:100%;text-align:left;margin:.3rem 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.theme-pick{margin:.3rem 0}
+.nav-row{flex-wrap:nowrap;justify-content:space-between}
+.nav-row button{min-width:44px}
+/* During a game the whole screen belongs to the game. */
+body:has(.game-slot:not([hidden]) .game-screen) header.top{display:none}
+.game-screen .board{width:min(100vw,560px,calc(100vh - 320px));width:min(100vw,560px,calc(100dvh - 320px))}
+.game-screen .player-bar{height:44px;min-height:44px;padding:.2rem .8rem}
+.game-screen .avatar{width:34px;height:34px;font-size:1.2rem}
+.game-screen .game-tutor .tutor-box{height:76px}
+.game-screen .command-bar{height:58px;margin-top:.2rem}
+.game-screen .movelist{height:26px}
+.game-screen .back-bar{padding:0 .8rem}
+.wrap:has(.game-slot:not([hidden]) .game-screen){padding-bottom:58px}
+.game-screen{padding-bottom:0}
+.game-screen:has(.back-bar) .board{width:min(100vw,560px,calc(100vh - 368px));width:min(100vw,560px,calc(100dvh - 368px))}
+.puzzle-title~.board{width:min(100%,520px,calc(100vh - 345px));width:min(100%,520px,calc(100dvh - 345px))}
+.command-bar.over-bar{gap:.5rem;padding:0 .8rem;align-items:center}
+.command-bar.over-bar button{height:48px;justify-content:center;border-radius:8px}
+.command-bar.over-bar button.primary{background:var(--green);color:#16240c}
+.command-bar.over-bar button.primary svg{stroke:#16240c}
