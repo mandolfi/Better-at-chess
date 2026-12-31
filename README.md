@@ -31,6 +31,10 @@ npm start
   tables, capture/check search at the leaves, mate detection) powering bots,
   the tutor, blunder warnings and game reports. Rules via `chess.js` (version
   pinned: the search uses its internal move generator for speed).
+- **Road to the goal** (`lib/diagnosis.ts`, `lib/training.ts`,
+  `components/Plan.tsx`) — the last 50 rapid games are checked in the browser;
+  each big mistake gets a type, the three costliest become today's 20 minutes,
+  and every mistake becomes a position to solve again (spaced repetition).
 - **`lib/analysis.ts`** — statistics over imported games (colour, openings,
   terminations, clock use, conversion, endgames) and the coach plan derived
   from them. Every number shows its sample size and date range.

@@ -95,9 +95,16 @@ export interface ScoredMove { move: Move; score: number }
 export function rankedMoves(b: Chess, depth = 2): ScoredMove[] {
   return ordered(b).map((m) => ({ move: toMove(m), score: scoreOf(b, m, depth) })).sort((a, c) => c.score - a.score);
 }
+/** Same answer as rankedMoves()[0], but alpha-beta at the root makes it far cheaper. */
 export function bestMove(b: Chess, depth = 2): ScoredMove | null {
-  const r = rankedMoves(b, depth);
-  return r[0] ? { move: withSan(b, r[0].move), score: r[0].score } : null;
+  let best: Raw | null = null, bestScore = -Infinity;
+  for (const m of ordered(b)) {
+    fast(b)._makeMove(m);
+    const sc = b.isInsufficientMaterial() ? 0 : -search(b, depth - 1, -Infinity, -bestScore, 1);
+    fast(b)._undoMove();
+    if (sc > bestScore) { best = m; bestScore = sc; }
+  }
+  return best ? { move: withSan(b, toMove(best)), score: bestScore } : null;
 }
 /** Bot move by target rating: depth + controlled inaccuracy. */
 export function botMove(b: Chess, rating: number, rng: () => number = Math.random): Move | null {
@@ -119,7 +126,7 @@ export function botMove(b: Chess, rating: number, rng: () => number = Math.rando
 export type MoveClass = "best" | "good" | "inaccuracy" | "mistake" | "blunder";
 export interface MoveReview {
   ply: number; san: string; color: "w" | "b"; cpl: number; cls: MoveClass;
-  allowsMate: boolean; bestSan: string; evalBefore: number; evalAfter: number; fenBefore: string; phase: "opening" | "middlegame" | "endgame";
+  allowsMate: boolean; missedMate: boolean; bestSan: string; evalBefore: number; evalAfter: number; fenBefore: string; phase: "opening" | "middlegame" | "endgame";
 }
 export function phaseOf(b: Chess): MoveReview["phase"] {
   const queens = b.board().flat().filter((p) => p?.type === "q").length;
@@ -131,15 +138,19 @@ export function phaseOf(b: Chess): MoveReview["phase"] {
 export function classify(cpl: number): MoveClass {
   return cpl <= 15 ? "best" : cpl <= 50 ? "good" : cpl <= 110 ? "inaccuracy" : cpl <= 220 ? "mistake" : "blunder";
 }
-export function reviewMove(b: Chess, san: string, depth = 2): MoveReview | null {
+/** With `minCpl`, returns null unless the move loses at least that much: far faster for scans. */
+export function reviewMove(b: Chess, san: string, depth = 2, minCpl = 0): MoveReview | null {
   let made: Move;
   try { made = b.move(san); b.undo(); } catch { return null; }
   const moves = ordered(b);
   const played = moves.find((m) => alg(m.from) === made.from && alg(m.to) === made.to && (m.promotion ?? "") === (made.promotion ?? ""));
   if (!played) return null;
   const playedScore = scoreOf(b, played, depth);
-  // Best move: alpha-beta over all moves, starting from the played one.
-  let best = played, bestScore = playedScore;
+  const cap = (x: number) => Math.max(-1500, Math.min(1500, x));
+  // Best move: alpha-beta over all moves. A scan only looks for moves good enough to matter.
+  const floor = minCpl ? cap(playedScore) + minCpl - 1 : playedScore;
+  if (floor >= MATE) return null;
+  let best = played, bestScore = floor;
   for (const m of moves) {
     if (m === played) continue;
     fast(b)._makeMove(m);
@@ -147,12 +158,12 @@ export function reviewMove(b: Chess, san: string, depth = 2): MoveReview | null 
     fast(b)._undoMove();
     if (sc > bestScore) { best = m; bestScore = sc; }
   }
+  if (minCpl && (best === played || cap(bestScore) - cap(playedScore) < minCpl)) return null;
   const fenBefore = b.fen(); const color = b.turn(); const phase = phaseOf(b);
-  const cap = (x: number) => Math.max(-1500, Math.min(1500, x));
   const cpl = Math.max(0, Math.min(1000, cap(bestScore) - cap(playedScore)));
   return {
     ply: (b.moveNumber() - 1) * 2 + (color === "b" ? 1 : 0), san, color, cpl,
-    cls: classify(cpl), allowsMate: playedScore < -MATE / 2 && bestScore > -MATE / 2, bestSan: withSan(b, toMove(best)).san,
+    cls: classify(cpl), allowsMate: playedScore < -MATE / 2 && bestScore > -MATE / 2, missedMate: bestScore > MATE / 2 && playedScore <= MATE / 2, bestSan: withSan(b, toMove(best)).san,
     evalBefore: cap(color === "w" ? bestScore : -bestScore),
     evalAfter: cap(color === "w" ? playedScore : -playedScore),
     fenBefore, phase,

@@ -7,6 +7,9 @@ import Puzzles from "@/components/Puzzles";
 import { analyse, coachSteps, toRows, type CoachStep, type Row, type Snapshot } from "@/lib/analysis";
 import { coachExplanations, openingExplanation, type Explanation } from "@/lib/explain";
 import Explain from "@/components/Explain";
+import Plan from "@/components/Plan";
+import { useDiagnosis } from "@/components/useDiagnosis";
+import { schedule } from "@/lib/training";
 import { reviewMove } from "@/lib/engine";
 import { Chess } from "chess.js";
 import { OPENINGS } from "@/lib/openings";
@@ -135,6 +138,9 @@ export default function Page() {
     } else setTab("analysis");
   }
   const SESSION = [["lesson", "sessionLesson", 5], ["puzzles", "sessionPuzzles", 8], ["bot", "sessionBot", 10], ["review", "sessionReview", 2]] as const;
+  // Pause while playing: the engine needs the phone for the bot.
+  const reading = useDiagnosis(rows, snap?.username ?? "", progress, tab === "play", update);
+  const hasPlan = !!progress?.diagnosis.errors.length && progress.diagnosis.user === snap?.username;
   const openingScores = useMemo(() => {
     const out: Record<string, { pct: number; n: number }> = {};
     for (const o of analysis?.openings ?? []) if (o.id) out[o.id] = { pct: o.a.pct, n: o.a.n };
@@ -212,7 +218,11 @@ export default function Page() {
                   <div><strong>{fmtPct(lang, analysis.recent.pct)}</strong><span>{t(lang, "lastGames", { n: analysis.recent.n })}</span></div>
                 </div>
                 <p className="muted">{t(lang, "sample", { n: fmtNum(lang, analysis.total.n), from: fmtDate(lang, analysis.from), to: fmtDate(lang, analysis.to) })}</p>
-                {steps[0] && (
+                {progress && <Plan lang={lang} rating={rating} progress={progress} reading={reading}
+                  onAnswer={(id, right) => update((p) => ({ ...p, cards: { ...p.cards, [id]: schedule(p.cards[id], right, Date.now()) } }))}
+                  onGoal={(goal) => update((p) => ({ ...p, goal }))}
+                  onBot={(bot) => { setBackTo("home"); setBotCfg({ bot, color: "w", level: 2 }); setTab("play"); }} />}
+                {!hasPlan && steps[0] && (
                   <div className="card coach-now">
                     <h2>🎯 {t(lang, "coachNow")}</h2>
                     <p className="big">{stepTitle(steps[0])}</p>
@@ -223,14 +233,14 @@ export default function Page() {
                     <p className="muted">{t(lang, "criterion")}: {t(lang, steps[0].critKey)}<br />{t(lang, "now", { x: stepNow(steps[0]) })}</p>
                   </div>
                 )}
-                <details className="card"><summary>{t(lang, "todaySession")} · {t(lang, "session", { n: SESSION.filter(([k]) => isDone(k)).length })}</summary>
+                {!hasPlan && <details className="card"><summary>{t(lang, "todaySession")} · {t(lang, "session", { n: SESSION.filter(([k]) => isDone(k)).length })}</summary>
                   {SESSION.map(([kind, key, min]) => (
                     <button key={kind} className="session-step" onClick={() => session(kind)}>
                       <span>{isDone(kind) ? "✅" : "▶"} {t(lang, key, { n: 10 })}</span>
                       <span className="muted">{isDone(kind) ? t(lang, "doneToday") : t(lang, "minutes", { n: min })}</span>
                     </button>
                   ))}
-                </details>
+                </details>}
                 <details className="card"><summary>{t(lang, "steps")}</summary>
                   {steps.map((s, i) => (
                     <details key={s.id} className="variant-row">

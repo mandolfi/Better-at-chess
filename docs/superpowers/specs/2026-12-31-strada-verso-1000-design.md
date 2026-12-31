@@ -66,7 +66,7 @@ le partite nuove. Tempo stimato per la prima: 1–4 minuti.
   Con meno di 10 partite per parte si scrive che è presto per dirlo.
 
 ## Dati salvati
-`errors` (al massimo 400), `analysed` (id partite, al massimo 200), `cards`
+`errors` (al massimo 12 per partita), le ultime 60 partite analizzate, `cards`
 (stato di ripetizione), `goal`. Entrano in esporta/importa e sono controllati
 come il resto. I salvataggi esistenti restano validi.
 
