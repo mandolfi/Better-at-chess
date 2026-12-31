@@ -6,3 +6,6 @@ qa/
 .env*.local
 .DS_Store
 tsconfig.tsbuildinfo
+# generated from the .b64 files by scripts/decode-icons.mjs
+public/icon-192.png
+public/icon-512.png
