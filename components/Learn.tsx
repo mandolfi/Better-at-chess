@@ -19,18 +19,21 @@ interface Props {
   onMastery: (id: string, m: Mastery) => void;
   onSparring: (cfg: BotConfig) => void;
   onExample?: (row: Row) => void;
+  onBack?: () => void;
 }
-export default function Learn({ lang, mastery, openingScores, explanations = {}, initialDrill, onMastery, onSparring, onExample }: Props) {
+export default function Learn({ lang, mastery, openingScores, explanations = {}, initialDrill, onMastery, onSparring, onExample, onBack }: Props) {
   const [sel, setSel] = useState<Opening | null>(null);
   const [mode, setMode] = useState<"list" | "lesson" | "drill">("list");
   const [variant, setVariant] = useState<Variant | null>(null);
   const [step, setStep] = useState(0);
   const [drillSans, setDrillSans] = useState<string[]>([]);
   const [feedback, setFeedback] = useState("");
+  const [fromOutside, setFromOutside] = useState(false);
   const drillRef = useRef(new Chess());
   const drillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const drillGen = useRef(0);
   useEffect(() => () => { drillGen.current++; if (drillTimer.current) clearTimeout(drillTimer.current); }, []);
+  useEffect(() => { window.scrollTo(0, 0); }, [mode, sel]);
   const sorted = useMemo(() => [...OPENINGS].sort((a, b) => {
     const sa = openingScores[a.id], sb = openingScores[b.id];
     const pa = sa && sa.n >= 8 ? sa.pct : 60, pb = sb && sb.n >= 8 ? sb.pct : 60;
@@ -39,11 +42,11 @@ export default function Learn({ lang, mastery, openingScores, explanations = {},
   useEffect(() => {
     if (!initialDrill) return;
     const o = OPENINGS.find((x) => x.id === initialDrill);
-    if (o) startDrill(o, o.variants[0]);
+    if (o) { setFromOutside(true); startDrill(o, o.variants[0]); }
   }, [initialDrill]); // eslint-disable-line
   const due = OPENINGS.filter((o) => mastery[o.id] && mastery[o.id].due < Date.now() && mastery[o.id].seen > 0);
 
-  function startLesson(o: Opening, vr: Variant) { setSel(o); setVariant(vr); setStep(0); setMode("lesson"); }
+  function startLesson(o: Opening, vr: Variant) { setFromOutside(false); setSel(o); setVariant(vr); setStep(0); setMode("lesson"); }
   function startDrill(o: Opening, vr: Variant) {
     drillGen.current++;
     if (drillTimer.current) clearTimeout(drillTimer.current);
@@ -96,8 +99,9 @@ export default function Learn({ lang, mastery, openingScores, explanations = {},
       : drillRef.current.fen();
     return (
       <section className="card">
-        <div className="row spread"><h2>{sel.name[lang]} · {variant.name[lang]}</h2>
-          <button onClick={() => setMode("list")}>{t(lang, "close")}</button></div>
+        <div className="row spread">
+          <button className="back-btn" onClick={() => (fromOutside && onBack ? onBack() : setMode("list"))}>← {t(lang, "back")}</button>
+          <h2>{sel.name[lang]} · {variant.name[lang]}</h2></div>
         <Board fen={fen} orientation={sel.color} interactive={mode === "drill"}
           playerColor={sel.color} onMove={(f, to) => drillMove(f, to)} />
         {mode === "lesson" ? (
@@ -120,7 +124,7 @@ export default function Learn({ lang, mastery, openingScores, explanations = {},
         <details><summary>{t(lang, "trap")}</summary><p>{sel.trap[lang]}</p></details>
         <details><summary>{t(lang, "planAfter")}</summary><p>{sel.plan[lang]}</p></details>
         <div className="row">
-          <button onClick={() => startDrill(sel, variant)}>{t(lang, "drill")}</button>
+          <button onClick={() => { setFromOutside(false); startDrill(sel, variant); }}>{t(lang, "drill")}</button>
           <button onClick={() => onSparring({ bot: "sparring", color: sel.color, level: 2, openingId: sel.id })}>{t(lang, "sparring")}</button>
         </div>
       </section>
@@ -156,7 +160,7 @@ export default function Learn({ lang, mastery, openingScores, explanations = {},
                 <span>{vr.name[lang]}</span>
                 <span className="row">
                   <button onClick={() => startLesson(o, vr)}>{t(lang, "lesson")}</button>
-                  <button onClick={() => startDrill(o, vr)}>{t(lang, "drill")}</button>
+                  <button onClick={() => { setFromOutside(false); startDrill(o, vr); }}>{t(lang, "drill")}</button>
                   <button onClick={() => onSparring({ bot: "sparring", color: o.color, level: 2, openingId: o.id })}>{t(lang, "sparring")}</button>
                 </span>
               </div>

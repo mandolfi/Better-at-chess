@@ -25,6 +25,7 @@ export default function Page() {
   const [report, setReport] = useState<{ pgn?: string; sans?: string[]; clocks?: number[]; color: "w" | "b"; title: string } | null>(null);
   const [retry, setRetry] = useState<{ fen: string; solution: string } | null>(null);
   const [initialDrill, setInitialDrill] = useState<string | null>(null);
+  const [backTo, setBackTo] = useState<Tab | null>(null);
   const [phase, setPhase] = useState<{ opening: number; middlegame: number; endgame: number; n: number } | null>(null);
   const [phasePct, setPhasePct] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -69,6 +70,7 @@ export default function Page() {
     return out;
   }, [rows]);
   function trainExplanation(exp: Explanation) {
+    setBackTo(tab);
     if (exp.train.kind === "drill" && exp.train.openingId) {
       setInitialDrill(null);
       setTimeout(() => setInitialDrill(exp.train.openingId!), 0);
@@ -132,21 +134,22 @@ export default function Page() {
             ))}
           </span>
         </div>
-        <div className="user-row">
-          <input type="text" value={username} placeholder={t(lang, "usernamePh")}
-            aria-label={t(lang, "username")} autoCapitalize="none" autoCorrect="off"
-            onChange={(e) => setUsername(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") void load(username); }} />
-          <button className="primary" onClick={() => void load(username)} disabled={loading}>
-            {loading ? t(lang, "loading") : snap ? t(lang, "update") : t(lang, "analyse")}
-          </button>
-        </div>
-        {error && <p role="alert" style={{ color: "#f2a0a0" }}>{error}</p>}
       </div></header>
 
       <main className="wrap">
         {!report && tab === "home" && (
           <>
+            <h1 className="screen-title">{t(lang, "tabHome")}</h1>
+            <div className="user-row">
+              <input type="text" value={username} placeholder={t(lang, "usernamePh")}
+                aria-label={t(lang, "username")} autoCapitalize="none" autoCorrect="off"
+                onChange={(e) => setUsername(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void load(username); }} />
+              <button className="primary" onClick={() => void load(username)} disabled={loading}>
+                {loading ? t(lang, "loading") : snap ? t(lang, "update") : t(lang, "analyse")}
+              </button>
+            </div>
+            {error && <p role="alert" style={{ color: "#f2a0a0" }}>{error}</p>}
             {!snap && <div className="card"><p className="big">{t(lang, "tagline")}</p><p>{t(lang, "noUser")}</p>
               <details><summary>{t(lang, "details")}</summary><p>{t(lang, "chesscomNote")} {t(lang, "dataNote")}</p></details></div>}
             {snap && analysis && (
@@ -168,7 +171,7 @@ export default function Page() {
                           <p>{t(lang, steps[0].whyKey, steps[0].vars)}</p></details>}
                     <p className="muted">{t(lang, "criterion")}: {t(lang, steps[0].critKey)}</p>
                     <div className="row">
-                      <button className="primary" onClick={() => setTab(steps[0].target)}>{t(lang, "start")}</button>
+                      <button className="primary" onClick={() => { setBackTo("home"); setTab(steps[0].target); }}>{t(lang, "start")}</button>
                       <span className="muted">{t(lang, "todaySession")} · {t(lang, "minutes", { n: 25 })}</span>
                     </div>
                     <details><summary>{t(lang, "todaySession")}</summary>
@@ -219,8 +222,10 @@ export default function Page() {
         )}
 
         {!report && tab === "analysis" && (
-          !analysis ? <div className="card"><p>{t(lang, "noUser")}</p></div> : (
+          !analysis ? <div className="card"><p>{t(lang, "noUser")}</p>
+            <button className="primary" onClick={() => setTab("home")}>{t(lang, "tabHome")}</button></div> : (
             <>
+              <h1 className="screen-title">{t(lang, "tabAnalysis")}</h1>
               <div className="card">
                 <h2>{t(lang, "analysis")} · {snap?.username}</h2>
                 <p className="muted">{t(lang, "sample", { n: fmtNum(lang, analysis.total.n), from: fmtDate(lang, analysis.from), to: fmtDate(lang, analysis.to) })}
@@ -294,10 +299,11 @@ export default function Page() {
         {report && (
           <Report lang={lang} pgn={report.pgn} sansIn={report.sans} clocksIn={report.clocks} color={report.color} title={report.title}
             onClose={() => setReport(null)}
-            onRetry={(fen, solution) => { setRetry({ fen, solution }); setReport(null); setTab("puzzles"); }} />
+            onRetry={(fen, solution) => { setBackTo(tab); setRetry({ fen, solution }); setReport(null); setTab("puzzles"); }} />
         )}
         {!report && tab === "play" && (
           <Play lang={lang} rating={rating} username={snap?.username} initial={botCfg}
+            onBack={backTo ? () => { setTab(backTo); setBackTo(null); setBotCfg(null); } : undefined}
             onFinish={(g: BotGame, puzzles: PersonalPuzzle[]) => update((p) => ({
               ...p, botGames: [...p.botGames, g].slice(-100),
               personalPuzzles: [...p.personalPuzzles, ...puzzles].slice(-100),
@@ -305,13 +311,18 @@ export default function Page() {
             onReport={(pgn, color) => setReport({ pgn, color, title: t(lang, "botGames") })} />
         )}
         {!report && tab === "learn" && (
+          <>
+          <h1 className="screen-title">{t(lang, "tabLearn")}</h1>
           <Learn lang={lang} mastery={progress?.mastery ?? {}} openingScores={openingScores}
+            onBack={backTo ? () => { setTab(backTo); setBackTo(null); setInitialDrill(null); } : undefined}
             explanations={openingExplanations} initialDrill={initialDrill} onExample={openExample}
             onMastery={(id, m) => update((p) => ({ ...p, mastery: { ...p.mastery, [id]: m } }))}
-            onSparring={(cfg) => { setBotCfg(cfg); setTab("play"); }} />
+            onSparring={(cfg) => { setBackTo("learn"); setBotCfg(cfg); setTab("play"); }} />
+          </>
         )}
         {!report && tab === "puzzles" && (
           <Puzzles lang={lang} daily={snap?.dailyPuzzle ?? null} personal={progress?.personalPuzzles ?? []}
+            onBack={backTo ? () => { setTab(backTo); setBackTo(null); setRetry(null); } : undefined}
             puzzleRating={progress?.puzzleRating ?? 800} retry={retry}
             onResult={(solved, pr) => update((p) => {
               const exp = 1 / (1 + Math.pow(10, (pr - p.puzzleRating) / 400));
@@ -324,7 +335,9 @@ export default function Page() {
       <nav className="tabs">
         {([["home", "tabHome", "⌂"], ["analysis", "tabAnalysis", "📊"], ["play", "tabPlay", "♞"],
           ["learn", "tabLearn", "🎓"], ["puzzles", "tabPuzzles", "🧩"]] as const).map(([id, key, icon]) => (
-          <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>
+          <button key={id} className={tab === id && !report ? "on" : ""} aria-current={tab === id && !report ? "page" : undefined}
+            onClick={() => { setReport(null); setBackTo(null); setBotCfg(null); setRetry(null); setInitialDrill(null);
+              setTab(id === "analysis" && !snap ? "home" : id); }}>
             {icon}<br />{t(lang, key)}
           </button>
         ))}

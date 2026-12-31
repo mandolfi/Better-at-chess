@@ -140,7 +140,7 @@ test("concrete Scotch explanation from the player's own games", () => {
   assert.ok(exp && exp.enough);
   assert.equal(exp!.errorSan, "f6");
   assert.match(exp!.errorLabel.it, /3\.\.\.f6/);
-  assert.match(exp!.numbers.it, /8 delle tue partite/);
+  assert.match(exp!.numbers.it, /8 volte, quasi sempre perso/);
   assert.match(exp!.numbers.it, /13%/); // 1 win of 8 = 12.5 -> 13
   assert.match(exp!.doInstead.it, /exd4/);
   assert.ok(exp!.example && exp!.example.score === 0);
@@ -156,4 +156,27 @@ test("explanation is honest when data is too thin", () => {
   const snap: Snapshot = { username: "tester", fetchedAt: "", profile: { username: "tester" }, stats: {}, games: [], dailyPuzzle: null };
   const exp = openingExplanation(toRows(snap), "scotch");
   assert.ok(exp && !exp.enough && exp.errorSan === "");
+});
+
+test("explanations use simple words, no jargon (EN/IT/DE)", () => {
+  const games = Array.from({ length: 8 }, (_, i) => ({
+    uuid: String(i), url: "", endTime: 1700000000 + i * 86400, timeClass: "rapid", timeControl: "600",
+    white: "opp", black: "tester", whiteRating: 800, blackRating: 800,
+    whiteResult: i === 0 ? "checkmated" : "win", blackResult: i === 0 ? "win" : "checkmated",
+    eco: "C45", ecoUrl: "https://www.chess.com/openings/Scotch-Game",
+    pgn: "[Event \"x\"]\n\n1. e4 e5 2. Nf3 Nc6 3. d4 f6 *", accWhite: 70, accBlack: 65,
+  }));
+  const snap: Snapshot = { username: "tester", fetchedAt: "", profile: { username: "tester" }, stats: {}, games, dailyPuzzle: null };
+  const rows = toRows(snap);
+  const exp = openingExplanation(rows, "scotch")!;
+  assert.match(exp.why.it, /re resta debole/);
+  assert.match(exp.why.it, /pezzi non escono/);
+  assert.match(exp.doInstead.it, /Prendi in d4/);
+  const jargon = /svilupp|diagonal|controgioco|mediogioco|inchiod|convert|repertorio|develop|pin\b|counterplay|middlegame|entwickl|Fessel|Gegenspiel|Mittelspiel/i;
+  const texts: string[] = [];
+  for (const o of OPENINGS) for (const l of LANGS) texts.push(o.idea[l], o.trap[l], o.plan[l]);
+  const coach = coachExplanations(rows, analyse(rows));
+  for (const e of [exp, ...Object.values(coach)]) for (const l of LANGS)
+    texts.push(e.what[l], e.why[l], e.numbers[l], e.doInstead[l], e.errorLabel[l]);
+  for (const txt of texts) assert.ok(!jargon.test(txt), `jargon: ${txt}`);
 });

@@ -56,7 +56,7 @@ export default function Report({ lang, pgn = "", sansIn, clocksIn, color, title,
   const worst = turning[0];
   if (worst && worst.cpl >= 110) lessons.push(
     `${t(lang, "exactError", { x: `${Math.floor(worst.ply / 2) + 1}. ${lsan(lang, worst.san)}` })} `
-    + `${t(lang, "errorBecause", { x: t(lang, "blunderWarn", { x: lsan(lang, worst.san), p: fmtNum(lang, worst.cpl / 100, 1) }) })} `
+    + `${t(lang, "errorBecause", { x: t(lang, "lostPawns", { p: fmtNum(lang, worst.cpl / 100, 1) }).toLowerCase() })} `
     + `${t(lang, "dontDoDo", { x: lsan(lang, worst.bestSan) })}`);
   if (phaseBlunders("middlegame") > 0) lessons.push(
     `${t(lang, "exactError", { x: `${phaseBlunders("middlegame")}× ${t(lang, "clsBlunder")} · ${t(lang, "phaseMiddlegame")}` })} `
@@ -92,7 +92,8 @@ export default function Report({ lang, pgn = "", sansIn, clocksIn, color, title,
   };
   return (
     <section className="card">
-      <div className="row spread"><h2>{t(lang, "report")}: {title}</h2><button onClick={onClose}>{t(lang, "close")}</button></div>
+      <div className="row spread"><button className="back-btn" onClick={onClose}>← {t(lang, "back")}</button>
+        <h2>{t(lang, "report")}: {title}</h2></div>
       {progress < 100 && <p>{t(lang, "analysing", { p: progress })}</p>}
       <div className="stats-row">
         <div><strong>{fmtNum(lang, acc)}%</strong><span>{t(lang, "accuracy")}</span></div>

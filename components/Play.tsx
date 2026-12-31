@@ -13,6 +13,7 @@ interface Props {
   lang: Lang; rating: number; username?: string; initial?: BotConfig | null;
   onFinish: (g: BotGame, puzzles: PersonalPuzzle[]) => void;
   onReport: (pgn: string, color: "w" | "b") => void;
+  onBack?: () => void;
 }
 const STARTS: Record<string, string> = {
   conversion: "r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPP3PP/R2QKB1R w KQ - 0 1",
@@ -21,7 +22,7 @@ const STARTS: Record<string, string> = {
 const Icon = ({ d }: { d: string }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>
 );
-export default function Play({ lang, rating, username, initial, onFinish, onReport }: Props) {
+export default function Play({ lang, rating, username, initial, onFinish, onReport, onBack }: Props) {
   const [bot, setBot] = useState(initial?.bot ?? "level");
   const [color, setColor] = useState<"w" | "b">(initial?.color ?? "w");
   const [level, setLevel] = useState(initial?.level ?? 2);
@@ -225,6 +226,9 @@ export default function Play({ lang, rating, username, initial, onFinish, onRepo
   );
   return (
     <section className="game-screen">
+      {initial && onBack && (
+        <div className="back-bar"><button className="back-btn" onClick={onBack}>← {t(lang, "back")}</button></div>
+      )}
       <div className="player-bar">
         <div className="avatar" aria-hidden="true">♞</div>
         <div>

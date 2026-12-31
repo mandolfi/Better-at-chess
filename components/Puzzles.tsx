@@ -11,9 +11,10 @@ interface Props {
   personal: PersonalPuzzle[]; puzzleRating: number;
   onResult: (solved: boolean, puzzleRating: number) => void;
   retry?: { fen: string; solution: string } | null;
+  onBack?: () => void;
 }
 const themeKey = (th: string) => (th === "backrank" ? "themeBackRank" : `theme${th[0].toUpperCase()}${th.slice(1)}`) as never;
-export default function Puzzles({ lang, daily, personal, puzzleRating, onResult, retry }: Props) {
+export default function Puzzles({ lang, daily, personal, puzzleRating, onResult, retry, onBack }: Props) {
   const [theme, setTheme] = useState<string>("all");
   const [idx, setIdx] = useState(0);
   const [fen, setFen] = useState<string | null>(null);
@@ -77,6 +78,9 @@ export default function Puzzles({ lang, daily, personal, puzzleRating, onResult,
   }
   return (
     <section className="card">
+      {retry && onBack && (
+        <div className="row"><button className="back-btn" onClick={onBack}>← {t(lang, "back")}</button></div>
+      )}
       <div className="row spread">
         <h2>{t(lang, "puzzles")}</h2>
         <span>{t(lang, "puzzleRating")}: <strong>{fmtNum(lang, puzzleRating)}</strong></span>
