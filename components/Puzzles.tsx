@@ -92,11 +92,11 @@ export default function Puzzles({ lang, daily, personal, puzzleRating, onResult,
             onClick={() => { setTheme(th); setIdx(0); setFen(null); }}>{t(lang, themeKey(th))}</button>
         ))}
       </div>
-      <p><strong>{puzzle.id === "daily" ? `${t(lang, "dailyPuzzle")}: ` : ""}{puzzle.title[lang]}</strong>
+      <p className="puzzle-title"><strong>{puzzle.id === "daily" ? `${t(lang, "dailyPuzzle")}: ` : ""}{puzzle.title[lang]}</strong>
         {" · "}{t(lang, themeKey(puzzle.theme))} · ≈{fmtNum(lang, puzzle.rating)}
         {" · "}{t(lang, "yourTurnPuzzle", { color: turnColor === "w" ? t(lang, "white") : t(lang, "black") })}</p>
       <Board fen={curFen} orientation={turnColor} interactive onMove={(f, to) => tryMove(f, to)} playerColor={turnColor} />
-      {status && <p aria-live="polite">{status}</p>}
+      <p className="status-line" aria-live="polite">{status}</p>
       <div className="row">
         <button onClick={() => load(puzzle)}>{t(lang, "tryAgain")}</button>
         <button onClick={() => setShowSol(!showSol)}>{t(lang, "showSolution")}</button>

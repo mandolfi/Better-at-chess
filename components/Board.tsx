@@ -61,6 +61,7 @@ export default function Board({ fen, orientation = "w", interactive = false, onM
         const hidden = anim && anim.to === sq;
         return (
           <button key={sq} type="button" aria-label={sq} onClick={() => tap(sq)}
+            onMouseDown={(e) => e.preventDefault() /* no focus => browser never scrolls the tapped square into view */}
             className={`sq ${dark ? "dark" : "light"} ${sel === sq ? "sel" : ""} ${lastMove && (lastMove.from === sq || lastMove.to === sq) ? "last" : ""} ${highlights.includes(sq) ? "hl" : ""} ${kingSq === sq ? "check" : ""}`}>
             {file === files[0] && <span className="coord rank">{rank}</span>}
             {rank === ranks[7] && <span className="coord file">{file}</span>}

@@ -106,7 +106,7 @@ export default function Learn({ lang, mastery, openingScores, explanations = {},
           playerColor={sel.color} onMove={(f, to) => drillMove(f, to)} />
         {mode === "lesson" ? (
           <>
-            <p className="movelist">{sanLine(lang, variant.line.slice(0, step)) || "…"}</p>
+            <p className="movelist drill-moves">{sanLine(lang, variant.line.slice(0, step)) || "…"}</p>
             <div className="row">
               <button onClick={() => setStep(Math.max(0, step - 1))}>{t(lang, "prev")}</button>
               <span>{step}/{variant.line.length}{step < variant.line.length ? ` · ${lsan(lang, variant.line[step])}` : ""}</span>
@@ -116,8 +116,8 @@ export default function Learn({ lang, mastery, openingScores, explanations = {},
         ) : (
           <>
             <p>{t(lang, "findMove")}</p>
-            {feedback && <p aria-live="polite">{feedback}</p>}
-            <p className="movelist">{sanLine(lang, drillSans)}</p>
+            <p className="feedback-line" aria-live="polite">{feedback}</p>
+            <p className="movelist drill-moves">{sanLine(lang, drillSans)}</p>
           </>
         )}
         <details><summary>{t(lang, "idea")}</summary><p>{sel.idea[lang]}</p></details>

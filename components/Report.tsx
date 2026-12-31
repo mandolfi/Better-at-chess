@@ -94,7 +94,7 @@ export default function Report({ lang, pgn = "", sansIn, clocksIn, color, title,
     <section className="card">
       <div className="row spread"><button className="back-btn" onClick={onClose}>← {t(lang, "back")}</button>
         <h2>{t(lang, "report")}: {title}</h2></div>
-      {progress < 100 && <p>{t(lang, "analysing", { p: progress })}</p>}
+      <p className="progress-line">{progress < 100 ? t(lang, "analysing", { p: progress }) : ""}</p>
       <div className="stats-row">
         <div><strong>{fmtNum(lang, acc)}%</strong><span>{t(lang, "accuracy")}</span></div>
         <div><strong>{reviews.filter((r) => r.cls === "blunder").length}</strong><span>{t(lang, "clsBlunder")}</span></div>
@@ -118,17 +118,17 @@ export default function Report({ lang, pgn = "", sansIn, clocksIn, color, title,
       <div className="row">
         <button onClick={() => setIdx(0)}>⏮</button>
         <button onClick={() => setIdx(Math.max(0, idx - 1))}>{t(lang, "prev")}</button>
-        <span>{idx}/{sans.length}{idx > 0 ? ` · ${lsan(lang, sans[idx - 1])}` : ""}</span>
+        <span className="nav-pos">{idx}/{sans.length}{idx > 0 ? ` · ${lsan(lang, sans[idx - 1])}` : ""}</span>
         <button onClick={() => setIdx(Math.min(sans.length, idx + 1))}>{t(lang, "next")}</button>
         <button onClick={() => setIdx(sans.length)}>⏭</button>
       </div>
-      {cur && (
-        <p className={`cls cls-${cur.cls}`}>
+      <p className={`cur-line ${cur ? `cls cls-${cur.cls}` : ""}`}>
+        {cur && <>
           {lsan(lang, cur.san)} · {t(lang, clsKey(cur.cls))}
           {cur.cls !== "best" && <> · {t(lang, "dontDoDo", { x: lsan(lang, cur.bestSan) })}</>}
           {timeUsed(cur.ply) != null && <> · {t(lang, "moveTime", { s: fmtNum(lang, timeUsed(cur.ply)!, 0) })}</>}
-        </p>
-      )}
+        </>}
+      </p>
       <details><summary>{t(lang, "turningPoints")}</summary>
         <ul>{turning.map((r) => (
           <li key={r.ply}>

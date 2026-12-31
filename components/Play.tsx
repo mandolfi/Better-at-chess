@@ -73,6 +73,7 @@ export default function Play({ lang, rating, username, initial, onFinish, onRepo
     setFen(gameRef.current.fen()); setSans([]); setOver(null); setPending(null);
     setMsg(tutor !== "off" ? t(lang, "bookMove", { x: lsan(lang, c === "w" ? "e4" : "e5") }) : ""); setWhy(t(lang, "lessonKingSafety")); setHintLvl(0); setStarted(true); savedRef.current = false;
     timesRef.current = []; lastTs.current = Date.now();
+    window.scrollTo(0, 0); // options card below disappears: land at the top, board in place
     if (gameRef.current.turn() !== c) scheduleBot(b, c);
   }
   useEffect(() => { if (initial) { setBot(initial.bot); setColor(initial.color); setLevel(initial.level); start(initial); } }, [initial]); // eslint-disable-line
