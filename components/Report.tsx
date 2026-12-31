@@ -5,6 +5,7 @@ import Board from "./Board";
 import { accuracyFromCpl, reviewMove, type MoveReview } from "@/lib/engine";
 import { recognise } from "@/lib/openings";
 import { san as lsan, t, fmtNum, type Lang } from "@/lib/i18n";
+import { evalAt, idxForRatio, wavePoints, xForIdx, yForEval } from "@/lib/wave";
 
 interface Props {
   lang: Lang; pgn?: string; sansIn?: string[]; clocksIn?: number[]; color: "w" | "b"; title: string;
@@ -52,13 +53,35 @@ export default function Report({ lang, pgn = "", sansIn, clocksIn, color, title,
   const deviation = rec && rec.matched < Math.min(sans.length, rec.variant.line.length) ? Math.floor(rec.matched / 2) + 1 : null;
   const phaseBlunders = (ph: string) => reviews.filter((r) => r.phase === ph && r.cpl >= 220).length;
   const lessons: string[] = [];
-  if (phaseBlunders("middlegame") >= phaseBlunders("opening") && phaseBlunders("middlegame") > 0) lessons.push(t(lang, "lessonAntiBlunder"));
+  const worst = turning[0];
+  if (worst && worst.cpl >= 110) lessons.push(
+    `${t(lang, "exactError", { x: `${Math.floor(worst.ply / 2) + 1}. ${lsan(lang, worst.san)}` })} `
+    + `${t(lang, "errorBecause", { x: t(lang, "blunderWarn", { x: lsan(lang, worst.san), p: fmtNum(lang, worst.cpl / 100, 1) }) })} `
+    + `${t(lang, "dontDoDo", { x: lsan(lang, worst.bestSan) })}`);
+  if (phaseBlunders("middlegame") > 0) lessons.push(
+    `${t(lang, "exactError", { x: `${phaseBlunders("middlegame")}× ${t(lang, "clsBlunder")} · ${t(lang, "phaseMiddlegame")}` })} `
+    + `${t(lang, "dontDoDo", { x: t(lang, "lessonAntiBlunder") })}`);
+  if (deviation && rec) lessons.push(
+    `${t(lang, "exactError", { x: t(lang, "openingDeviation", { n: deviation }) })} `
+    + `${rec.opening.idea[lang]} ${t(lang, "dontDoDo", { x: lsan(lang, rec.variant.line[rec.matched] ?? "—") })}`);
   if (phaseBlunders("endgame") > 0) lessons.push(t(lang, "lessonEndgame"));
-  if (deviation) lessons.push(t(lang, "openingDeviation", { n: deviation }));
   if (lessons.length < 3) lessons.push(t(lang, "lessonKingSafety"));
   if (lessons.length < 3) lessons.push(t(lang, "lessonConversion"));
-  const evals = reviews.map((r) => r.evalAfter);
-  const points = evals.map((e, i) => `${(i / Math.max(1, evals.length - 1)) * 100},${50 - Math.max(-600, Math.min(600, e)) / 14}`).join(" ");
+  const wave = reviews.map((r) => ({ ply: r.ply, evalCp: r.evalAfter }));
+  const points = wavePoints(wave, sans.length);
+  const area = points ? `0,50 ${points} 100,50` : "";
+  const cursorX = xForIdx(idx, sans.length);
+  const cursorEval = evalAt(wave, idx);
+  const cursorY = yForEval(cursorEval);
+  const cursorLabel = t(lang, "moveEval", {
+    n: idx === 0 ? 0 : Math.floor((idx - 1) / 2) + 1,
+    e: `${cursorEval >= 0 ? "+" : ""}${fmtNum(lang, cursorEval / 100, 1)}`,
+  });
+  function waveTap(e: React.PointerEvent<SVGSVGElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    setIdx(idxForRatio((e.clientX - rect.left) / rect.width, sans.length));
+  }
   const clsKey = (c: string) => (`cls${c[0].toUpperCase()}${c.slice(1)}`) as never;
   const timeUsed = (ply: number) => {
     if (!clocks.length) return null;
@@ -77,9 +100,18 @@ export default function Report({ lang, pgn = "", sansIn, clocksIn, color, title,
         <div><strong>{reviews.filter((r) => r.cls === "mistake").length}</strong><span>{t(lang, "clsMistake")}</span></div>
         <div><strong>{rec ? rec.opening.name[lang] : "—"}</strong><span>{t(lang, "openings")}</span></div>
       </div>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="eval-graph" aria-label={t(lang, "evalGraph")}>
+      <div className="wave-label"><span>{cursorLabel}{idx > 0 ? ` · ${lsan(lang, sans[idx - 1])}` : ""}</span>
+        <span>{t(lang, "waveHint")}</span></div>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="eval-graph" role="slider"
+        aria-label={t(lang, "evalGraph")} aria-valuemin={0} aria-valuemax={sans.length} aria-valuenow={idx}
+        onPointerDown={waveTap}>
+        {area && <polygon points={area} fill="rgba(129,182,76,.35)" stroke="none" />}
         <line x1="0" y1="50" x2="100" y2="50" stroke="#888" strokeWidth="0.5" />
-        {points && <polyline points={points} fill="none" stroke="#81b64c" strokeWidth="1.6" />}
+        {points && <polyline points={points} fill="none" stroke="#81b64c" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />}
+        <line data-testid="wave-cursor" x1={cursorX} y1="0" x2={cursorX} y2="100"
+          stroke="#ffd94d" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
+        <ellipse data-testid="wave-dot" cx={cursorX} cy={cursorY} rx="1.6" ry="5"
+          fill="#ffd94d" stroke="#312e2b" strokeWidth="0.6" />
       </svg>
       <Board fen={fenAt} orientation={color} />
       <div className="row">
@@ -92,7 +124,7 @@ export default function Report({ lang, pgn = "", sansIn, clocksIn, color, title,
       {cur && (
         <p className={`cls cls-${cur.cls}`}>
           {lsan(lang, cur.san)} · {t(lang, clsKey(cur.cls))}
-          {cur.cls !== "best" && <> · {t(lang, "bestAlt", { x: lsan(lang, cur.bestSan) })}</>}
+          {cur.cls !== "best" && <> · {t(lang, "dontDoDo", { x: lsan(lang, cur.bestSan) })}</>}
           {timeUsed(cur.ply) != null && <> · {t(lang, "moveTime", { s: fmtNum(lang, timeUsed(cur.ply)!, 0) })}</>}
         </p>
       )}

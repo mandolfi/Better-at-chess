@@ -1,19 +1,26 @@
 "use client";
 import { Chess } from "chess.js";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Board from "./Board";
 import { OPENINGS, type Opening, type Variant } from "@/lib/openings";
 import { san as lsan, sanLine, t, fmtPct, type Lang } from "@/lib/i18n";
 import { srsUpdate, type Mastery } from "@/lib/storage";
 import type { BotConfig } from "./Play";
+import Explain from "./Explain";
+import type { Explanation } from "@/lib/explain";
+import { drillDelayMs } from "@/lib/timing";
+import type { Row } from "@/lib/analysis";
 
 interface Props {
   lang: Lang; mastery: Record<string, Mastery>;
   openingScores: Record<string, { pct: number; n: number }>;
+  explanations?: Record<string, Explanation>;
+  initialDrill?: string | null;
   onMastery: (id: string, m: Mastery) => void;
   onSparring: (cfg: BotConfig) => void;
+  onExample?: (row: Row) => void;
 }
-export default function Learn({ lang, mastery, openingScores, onMastery, onSparring }: Props) {
+export default function Learn({ lang, mastery, openingScores, explanations = {}, initialDrill, onMastery, onSparring, onExample }: Props) {
   const [sel, setSel] = useState<Opening | null>(null);
   const [mode, setMode] = useState<"list" | "lesson" | "drill">("list");
   const [variant, setVariant] = useState<Variant | null>(null);
@@ -21,15 +28,25 @@ export default function Learn({ lang, mastery, openingScores, onMastery, onSparr
   const [drillSans, setDrillSans] = useState<string[]>([]);
   const [feedback, setFeedback] = useState("");
   const drillRef = useRef(new Chess());
+  const drillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const drillGen = useRef(0);
+  useEffect(() => () => { drillGen.current++; if (drillTimer.current) clearTimeout(drillTimer.current); }, []);
   const sorted = useMemo(() => [...OPENINGS].sort((a, b) => {
     const sa = openingScores[a.id], sb = openingScores[b.id];
     const pa = sa && sa.n >= 8 ? sa.pct : 60, pb = sb && sb.n >= 8 ? sb.pct : 60;
     return pa - pb;
   }), [openingScores]);
+  useEffect(() => {
+    if (!initialDrill) return;
+    const o = OPENINGS.find((x) => x.id === initialDrill);
+    if (o) startDrill(o, o.variants[0]);
+  }, [initialDrill]); // eslint-disable-line
   const due = OPENINGS.filter((o) => mastery[o.id] && mastery[o.id].due < Date.now() && mastery[o.id].seen > 0);
 
   function startLesson(o: Opening, vr: Variant) { setSel(o); setVariant(vr); setStep(0); setMode("lesson"); }
   function startDrill(o: Opening, vr: Variant) {
+    drillGen.current++;
+    if (drillTimer.current) clearTimeout(drillTimer.current);
     setSel(o); setVariant(vr); setMode("drill"); setFeedback("");
     drillRef.current = new Chess(); setDrillSans([]);
     if (o.color === "b") {
@@ -50,7 +67,9 @@ export default function Learn({ lang, mastery, openingScores, onMastery, onSparr
     const ok = expected.includes(mv.san);
     onMastery(sel.id, srsUpdate(mastery[sel.id], ok));
     if (!ok) {
-      setFeedback(t(lang, "wrongMove", { x: lsan(lang, expected[0] ?? "—") }));
+      setFeedback(`❌ ${t(lang, "exactError", { x: lsan(lang, mv.san) })} `
+        + `${t(lang, "errorBecause", { x: sel.trap[lang] })} `
+        + `✅ ${t(lang, "dontDoDo", { x: lsan(lang, expected[0] ?? "—") })}`);
       return false;
     }
     g.move(mv);
@@ -60,10 +79,14 @@ export default function Learn({ lang, mastery, openingScores, onMastery, onSparr
     const replies = sel.variants
       .filter((vr) => vr.line.length > hist2.length && vr.line.slice(0, hist2.length).every((s, i) => s === hist2[i]))
       .map((vr) => vr.line[hist2.length]);
-    if (replies.length) setTimeout(() => {
-      try { g.move(replies[Math.floor(Math.random() * replies.length)]); } catch { /* done */ }
-      setDrillSans(g.history());
-    }, 400);
+    if (replies.length) {
+      const gen = drillGen.current;
+      drillTimer.current = setTimeout(() => {
+        if (drillGen.current !== gen) return;
+        try { g.move(replies[Math.floor(Math.random() * replies.length)]); } catch { /* done */ }
+        setDrillSans(g.history());
+      }, drillDelayMs());
+    }
     setDrillSans(g.history());
     return true;
   }
@@ -124,6 +147,10 @@ export default function Learn({ lang, mastery, openingScores, onMastery, onSparr
             <details><summary>{t(lang, "idea")}</summary><p>{o.idea[lang]}</p></details>
             <details><summary>{t(lang, "trap")}</summary><p>{o.trap[lang]}</p></details>
             <details><summary>{t(lang, "planAfter")}</summary><p>{o.plan[lang]}</p></details>
+            {explanations[o.id] && (
+              <Explain lang={lang} exp={explanations[o.id]}
+                onTrain={() => startDrill(o, o.variants[0])} onExample={onExample} />
+            )}
             {o.variants.map((vr) => (
               <div key={vr.id} className="row spread variant-row">
                 <span>{vr.name[lang]}</span>

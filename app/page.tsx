@@ -4,7 +4,9 @@ import Play, { type BotConfig } from "@/components/Play";
 import Report from "@/components/Report";
 import Learn from "@/components/Learn";
 import Puzzles from "@/components/Puzzles";
-import { analyse, coachSteps, toRows, type Snapshot } from "@/lib/analysis";
+import { analyse, coachSteps, toRows, type Row, type Snapshot } from "@/lib/analysis";
+import { coachExplanations, openingExplanation, type Explanation } from "@/lib/explain";
+import Explain from "@/components/Explain";
 import { reviewMove } from "@/lib/engine";
 import { Chess } from "chess.js";
 import { t, fmtDate, fmtNum, fmtPct, LANGS, type Lang } from "@/lib/i18n";
@@ -22,6 +24,7 @@ export default function Page() {
   const [botCfg, setBotCfg] = useState<BotConfig | null>(null);
   const [report, setReport] = useState<{ pgn?: string; sans?: string[]; clocks?: number[]; color: "w" | "b"; title: string } | null>(null);
   const [retry, setRetry] = useState<{ fen: string; solution: string } | null>(null);
+  const [initialDrill, setInitialDrill] = useState<string | null>(null);
   const [phase, setPhase] = useState<{ opening: number; middlegame: number; endgame: number; n: number } | null>(null);
   const [phasePct, setPhasePct] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -56,6 +59,28 @@ export default function Page() {
   const steps = useMemo(() => (analysis ? coachSteps(analysis) : []), [analysis]);
   const rapid = (snap?.stats as Record<string, { last?: { rating: number }; best?: { rating: number }; record?: { win: number; draw: number; loss: number } }>)?.chess_rapid;
   const rating = rapid?.last?.rating ?? 800;
+  const explanations = useMemo(() => (analysis ? coachExplanations(rows, analysis) : {}), [rows, analysis]);
+  const openingExplanations = useMemo(() => {
+    const out: Record<string, Explanation> = {};
+    for (const id of ["scotch", "ruy-lopez", "four-knights", "london", "slav", "italian"]) {
+      const e = openingExplanation(rows, id);
+      if (e) out[id] = e;
+    }
+    return out;
+  }, [rows]);
+  function trainExplanation(exp: Explanation) {
+    if (exp.train.kind === "drill" && exp.train.openingId) {
+      setInitialDrill(null);
+      setTimeout(() => setInitialDrill(exp.train.openingId!), 0);
+      setTab("learn");
+    } else if (exp.train.kind === "bot") {
+      setBotCfg({ bot: exp.train.bot ?? "level", color: "w", level: 2 });
+      setTab("play");
+    } else setTab("puzzles");
+  }
+  function openExample(row: Row) {
+    setReport({ sans: row.sans, clocks: row.g.clocks, color: row.me, title: row.oppName });
+  }
   const openingScores = useMemo(() => {
     const out: Record<string, { pct: number; n: number }> = {};
     for (const o of analysis?.openings ?? []) if (o.id) out[o.id] = { pct: o.a.pct, n: o.a.n };
@@ -137,9 +162,11 @@ export default function Page() {
                   <div className="card coach-now">
                     <h2>🎯 {t(lang, "coachNow")}</h2>
                     <p className="big">{t(lang, steps[0].titleKey, steps[0].vars)}</p>
-                    <details><summary>{t(lang, "coachWhy")}</summary>
-                      <p>{t(lang, steps[0].whyKey, steps[0].vars)}</p>
-                      <p>{t(lang, "criterion")}: {t(lang, steps[0].critKey)}</p></details>
+                    {explanations[steps[0].id]
+                      ? <Explain lang={lang} exp={explanations[steps[0].id]} onTrain={trainExplanation} onExample={openExample} />
+                      : <details><summary>{t(lang, "coachWhy")}</summary>
+                          <p>{t(lang, steps[0].whyKey, steps[0].vars)}</p></details>}
+                    <p className="muted">{t(lang, "criterion")}: {t(lang, steps[0].critKey)}</p>
                     <div className="row">
                       <button className="primary" onClick={() => setTab(steps[0].target)}>{t(lang, "start")}</button>
                       <span className="muted">{t(lang, "todaySession")} · {t(lang, "minutes", { n: 25 })}</span>
@@ -157,10 +184,11 @@ export default function Page() {
                   {steps.map((s, i) => (
                     <div key={s.id} className="variant-row">
                       <strong>{i + 1}. {t(lang, s.titleKey, s.vars)}</strong>
-                      <details><summary>{t(lang, "coachWhy")}</summary>
-                        <p>{t(lang, s.whyKey, s.vars)}</p>
-                        <p>{t(lang, "criterion")}: {t(lang, s.critKey)}</p></details>
-                      <button onClick={() => setTab(s.target)}>{t(lang, "start")}</button>
+                      {explanations[s.id]
+                        ? <Explain lang={lang} exp={explanations[s.id]} onTrain={trainExplanation} onExample={openExample} />
+                        : <details><summary>{t(lang, "coachWhy")}</summary>
+                            <p>{t(lang, s.whyKey, s.vars)}</p></details>}
+                      <p className="muted">{t(lang, "criterion")}: {t(lang, s.critKey)}</p>
                     </div>
                   ))}
                 </details>
@@ -209,6 +237,15 @@ export default function Page() {
                     <li>{t(lang, "upPiece")}: {aggLine(analysis.upPiece)}</li>
                     <li>{t(lang, "queenless")}: {aggLine(analysis.queenless)}</li>
                   </ul></details>
+              </div>
+              <div className="card">
+                <h2>{t(lang, "weaknesses")}</h2>
+                {steps.map((s) => explanations[s.id] && (
+                  <div key={s.id} className="variant-row">
+                    <strong>{t(lang, s.titleKey, s.vars)}</strong>
+                    <Explain lang={lang} exp={explanations[s.id]} onTrain={trainExplanation} onExample={openExample} />
+                  </div>
+                ))}
               </div>
               <details className="card"><summary>{t(lang, "openingsTable")}</summary>
                 <table><tbody>
@@ -260,7 +297,7 @@ export default function Page() {
             onRetry={(fen, solution) => { setRetry({ fen, solution }); setReport(null); setTab("puzzles"); }} />
         )}
         {!report && tab === "play" && (
-          <Play lang={lang} rating={rating} initial={botCfg}
+          <Play lang={lang} rating={rating} username={snap?.username} initial={botCfg}
             onFinish={(g: BotGame, puzzles: PersonalPuzzle[]) => update((p) => ({
               ...p, botGames: [...p.botGames, g].slice(-100),
               personalPuzzles: [...p.personalPuzzles, ...puzzles].slice(-100),
@@ -269,6 +306,7 @@ export default function Page() {
         )}
         {!report && tab === "learn" && (
           <Learn lang={lang} mastery={progress?.mastery ?? {}} openingScores={openingScores}
+            explanations={openingExplanations} initialDrill={initialDrill} onExample={openExample}
             onMastery={(id, m) => update((p) => ({ ...p, mastery: { ...p.mastery, [id]: m } }))}
             onSparring={(cfg) => { setBotCfg(cfg); setTab("play"); }} />
         )}

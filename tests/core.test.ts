@@ -7,6 +7,9 @@ import { PUZZLES } from "../lib/puzzles";
 import { DICT, LANGS, san, t } from "../lib/i18n";
 import { analyse, coachSteps, toRows, type Snapshot } from "../lib/analysis";
 import { srsUpdate } from "../lib/storage";
+import { coachExplanations, openingExplanation } from "../lib/explain";
+import { botDelayMs, drillDelayMs } from "../lib/timing";
+import { evalAt, idxForRatio, xForIdx } from "../lib/wave";
 
 test("engine finds mate in 1", () => {
   const b = new Chess("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1");
@@ -97,4 +100,60 @@ test("spaced repetition grows and shrinks", () => {
   assert.equal(m.level, 1);
   m = srsUpdate(m, true); assert.equal(m.level, 2);
   m = srsUpdate(m, false); assert.equal(m.level, 1);
+});
+
+test("bot delay is human-paced 2.8-4.2s, drill quicker but not instant", () => {
+  assert.equal(botDelayMs(() => 0), 2800);
+  assert.equal(botDelayMs(() => 1), 4200);
+  assert.ok(botDelayMs(() => 0.5) >= 3000 && botDelayMs(() => 0.5) <= 4000);
+  assert.equal(drillDelayMs(() => 0), 800);
+  assert.equal(drillDelayMs(() => 1), 1200);
+});
+test("wave cursor geometry and tap-to-jump", () => {
+  assert.equal(xForIdx(0, 40), 0);
+  assert.equal(xForIdx(20, 40), 50);
+  assert.equal(xForIdx(40, 40), 100);
+  assert.equal(idxForRatio(0.5, 40), 20);
+  assert.equal(idxForRatio(0, 40), 0);
+  assert.equal(idxForRatio(1, 40), 40);
+  const pts = [{ ply: 0, evalCp: 0 }, { ply: 10, evalCp: 200 }, { ply: 20, evalCp: -100 }];
+  assert.equal(evalAt(pts, 1), 0);
+  assert.ok(evalAt(pts, 11) === 200);
+  assert.ok(evalAt(pts, 16) > 0 && evalAt(pts, 16) < 200);
+});
+test("concrete Scotch explanation from the player's own games", () => {
+  const mk = (i: number, blackMove: string, blackWins: boolean) => ({
+    uuid: String(i), url: "", endTime: 1700000000 + i * 86400, timeClass: "rapid", timeControl: "600",
+    white: "opp", black: "tester", whiteRating: 800, blackRating: 800,
+    whiteResult: blackWins ? "checkmated" : "win", blackResult: blackWins ? "win" : "checkmated",
+    eco: "C45", ecoUrl: "https://www.chess.com/openings/Scotch-Game",
+    pgn: `[Event "x"]\n\n1. e4 e5 2. Nf3 Nc6 3. d4 ${blackMove} *`,
+    accWhite: 70, accBlack: 65,
+  });
+  const games = [
+    ...Array.from({ length: 8 }, (_, i) => mk(i, "f6", i === 0)),
+    ...Array.from({ length: 6 }, (_, i) => mk(100 + i, "exd4", i < 3)),
+  ];
+  const snap: Snapshot = { username: "tester", fetchedAt: "", profile: { username: "tester" }, stats: {}, games, dailyPuzzle: null };
+  const rows = toRows(snap);
+  const exp = openingExplanation(rows, "scotch");
+  assert.ok(exp && exp.enough);
+  assert.equal(exp!.errorSan, "f6");
+  assert.match(exp!.errorLabel.it, /3\.\.\.f6/);
+  assert.match(exp!.numbers.it, /8 delle tue partite/);
+  assert.match(exp!.numbers.it, /13%/); // 1 win of 8 = 12.5 -> 13
+  assert.match(exp!.doInstead.it, /exd4/);
+  assert.ok(exp!.example && exp!.example.score === 0);
+  for (const l of LANGS) {
+    assert.ok(exp!.what[l].length > 30 && exp!.why[l].length > 30 && exp!.doInstead[l].length > 10);
+  }
+  const a = analyse(rows);
+  const coach = coachExplanations(rows, a);
+  assert.ok(coach["antiblunder"].errorLabel.it.length > 10);
+  assert.ok(coach["conversion"].numbers.en.includes("%"));
+});
+test("explanation is honest when data is too thin", () => {
+  const snap: Snapshot = { username: "tester", fetchedAt: "", profile: { username: "tester" }, stats: {}, games: [], dailyPuzzle: null };
+  const exp = openingExplanation(toRows(snap), "scotch");
+  assert.ok(exp && !exp.enough && exp.errorSan === "");
 });

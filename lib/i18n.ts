@@ -74,6 +74,12 @@ const en = {
   gamesAnalysed: "{n} games analysed", insufficient: "Small sample: treat these numbers as a hint, not a verdict.",
   openingScore: "{p}% in {n} games", unknownOpening: "Other", deviation: "Deviation",
   timePerMove: "Time per move", finalClock: "Clock at the end",
+  options: "Options", abort: "Abort", exactError: "This is exactly your error: {x}",
+  errorBecause: "It is an error because {x}", dontDoDo: "Do not do that. Do this instead: {x}",
+  trainThis: "Train this now", exampleFromGames: "Example from your games", openExample: "Open this game",
+  whatIsIt: "What is it?", notEnoughData: "Not enough of your games yet to name an exact error honestly. Play more and this will point at the precise move.",
+  yourNumbers: "Your numbers: {x}", waveHint: "Tap the wave to jump to a move", moveEval: "Move {n} · eval {e}",
+  botName: "Bot", you: "You", captured: "captured",
 };
 export type MsgKey = keyof typeof en;
 const it: Record<MsgKey, string> = {
@@ -149,6 +155,12 @@ const it: Record<MsgKey, string> = {
   gamesAnalysed: "{n} partite analizzate", insufficient: "Campione piccolo: numeri da prendere come indizio, non come verdetto.",
   openingScore: "{p}% in {n} partite", unknownOpening: "Altro", deviation: "Deviazione",
   timePerMove: "Tempo per mossa", finalClock: "Orologio a fine partita",
+  options: "Opzioni", abort: "Abbandona", exactError: "Questo è esattamente il tuo errore: {x}",
+  errorBecause: "È un errore perché {x}", dontDoDo: "Non fare così, fai così: {x}",
+  trainThis: "Allenalo ora", exampleFromGames: "Esempio dalle tue partite", openExample: "Apri questa partita",
+  whatIsIt: "Che cos'è?", notEnoughData: "Ancora poche tue partite per indicare onestamente un errore esatto. Gioca ancora e qui vedrai la mossa precisa.",
+  yourNumbers: "I tuoi numeri: {x}", waveHint: "Tocca l'onda per saltare a una mossa", moveEval: "Mossa {n} · valutazione {e}",
+  botName: "Bot", you: "Tu", captured: "catturati",
 };
 const de: Record<MsgKey, string> = {
   appName: "Schach-Coach", tagline: "Analysiere deine Partien. Lerne, was zählt.",
@@ -223,6 +235,12 @@ const de: Record<MsgKey, string> = {
   gamesAnalysed: "{n} Partien analysiert", insufficient: "Kleine Stichprobe: Zahlen als Hinweis sehen, nicht als Urteil.",
   openingScore: "{p} % in {n} Partien", unknownOpening: "Andere", deviation: "Abweichung",
   timePerMove: "Zeit pro Zug", finalClock: "Uhr am Partieende",
+  options: "Optionen", abort: "Abbrechen", exactError: "Das ist genau dein Fehler: {x}",
+  errorBecause: "Es ist ein Fehler, weil {x}", dontDoDo: "Mach es nicht so, sondern so: {x}",
+  trainThis: "Jetzt trainieren", exampleFromGames: "Beispiel aus deinen Partien", openExample: "Diese Partie öffnen",
+  whatIsIt: "Was ist das?", notEnoughData: "Noch zu wenige deiner Partien, um ehrlich einen genauen Fehler zu benennen. Spiele mehr, dann steht hier der genaue Zug.",
+  yourNumbers: "Deine Zahlen: {x}", waveHint: "Tippe auf die Welle, um zu einem Zug zu springen", moveEval: "Zug {n} · Bewertung {e}",
+  botName: "Bot", you: "Du", captured: "geschlagen",
 };
 export const DICT: Record<Lang, Record<MsgKey, string>> = { en, it, de };
 export function t(lang: Lang, key: MsgKey, vars: Record<string, string | number> = {}): string {
